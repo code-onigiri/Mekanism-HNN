@@ -74,6 +74,7 @@ ext.factoryTiers = ['normal', 'basic', 'advanced', 'elite', 'ultimate',
         'infinite_multiversal']
 ext.factoryKinds = ['simulation', 'loot']
 apply from: 'art.gradle'
+apply from: 'recipes.gradle'
 
 def languages = layout.buildDirectory.dir('generated/languages')
 tasks.register('factoryLanguages') {

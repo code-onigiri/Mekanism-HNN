@@ -320,12 +320,29 @@ public final class FactoryGameTests {
         if (FactoryTiers.RECOVERY) expected = 18;
         test.assertTrue(MekanismHnn.SIMULATION.size() == expected && MekanismHnn.LOOT.size() == expected, "Incorrect enabled tiers");
         for (String kind : List.of("simulation", "loot")) {
-            var id = ResourceLocation.fromNamespaceAndPath(MekanismHnn.MOD_ID, kind + "_factory_normal");
-            var recipe = (ShapedRecipe) test.getLevel().getRecipeManager().byKey(id).orElseThrow().value();
-            var items = recipe.getIngredients().stream().map(ingredient -> ingredient.getItems()[0].copy()).toList();
-            test.assertTrue(recipe.matches(CraftingInput.of(3, 3, items), test.getLevel()), "Empty host rejected");
-            items.get(4).set(DataComponents.CUSTOM_NAME, Component.literal("modified"));
-            test.assertFalse(recipe.matches(CraftingInput.of(3, 3, items), test.getLevel()), "Modified host lost its components");
+            var factories = kind.equals("simulation") ? MekanismHnn.SIMULATION : MekanismHnn.LOOT;
+            for (var entry : factories.entrySet()) {
+                var id = ResourceLocation.fromNamespaceAndPath(MekanismHnn.MOD_ID, kind + "_factory_" + entry.getKey());
+                var found = test.getLevel().getRecipeManager().byKey(id);
+                if (entry.getKey().equals("creative")) {
+                    test.assertTrue(found.isEmpty(), "Creative must not be craftable");
+                    continue;
+                }
+                var recipe = (ShapedRecipe) found.orElseThrow(() -> new AssertionError("Missing " + id)).value();
+                var items = recipe.getIngredients().stream().map(ingredient -> {
+                    var choices = ingredient.getItems();
+                    test.assertTrue(choices.length > 0, "Empty ingredient in " + id);
+                    return choices[0].copy();
+                }).toList();
+                var grid = CraftingInput.of(3, 3, items);
+                test.assertTrue(recipe.matches(grid, test.getLevel()) && recipe.assemble(grid, test.getLevel().registryAccess())
+                        .is(entry.getValue().item().get()), "Cannot craft " + id);
+                for (int slot : entry.getKey().contains("_") ? new int[]{3, 5} : new int[]{4}) {
+                    items.get(slot).set(DataComponents.CUSTOM_NAME, Component.literal("modified"));
+                    test.assertFalse(recipe.matches(CraftingInput.of(3, 3, items), test.getLevel()), "Modified machine consumed by " + id);
+                    items.get(slot).remove(DataComponents.CUSTOM_NAME);
+                }
+            }
         }
         test.succeed();
     }
