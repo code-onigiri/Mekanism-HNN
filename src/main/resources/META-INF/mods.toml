@@ -31,6 +31,13 @@ ordering="AFTER"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
+modId="mek_tier_lib"
+mandatory=true
+versionRange="[0.1.0,0.2)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
 modId="hostilenetworks"
 mandatory=true
 versionRange="[5.3.3,6)"

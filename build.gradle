@@ -9,6 +9,16 @@ base.archivesName = "${mod_id}-forge-${minecraft_version}"
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 repositories {
+    ivy {
+        url = project.findProperty('tierLibDir') ? file(project.property('tierLibDir')) :
+                'https://github.com/code-onigiri/mek-tier-lib/releases/download/'
+        patternLayout {
+            def path = project.hasProperty('tierLibDir') ? '' : "v[revision]-forge-${minecraft_version}/"
+            artifact "${path}[module]-forge-${minecraft_version}-[revision].[ext]"
+        }
+        metadataSources { artifact() }
+        content { includeModule 'dev.codeonigiri', 'mek_tier_lib' }
+    }
     mavenCentral()
     maven { url = 'https://modmaven.dev'; content { includeGroup 'mekanism' } }
     maven { url = 'https://cursemaven.com/'; content { includeGroup 'curse.maven' } }
@@ -17,6 +27,7 @@ repositories {
 
 dependencies {
     minecraft "net.minecraftforge:forge:${forge_version}"
+    implementation fg.deobf("dev.codeonigiri:mek_tier_lib:${mek_tier_lib_version}")
     implementation fg.deobf('mekanism:Mekanism:1.20.1-10.4.16.80')
     implementation fg.deobf('dev.shadowsoffire:HostileNeuralNetworks:1.20.1-5.3.3') { transitive = false }
     implementation fg.deobf('dev.shadowsoffire:Placebo:1.20.1-8.6.3') { transitive = false }
