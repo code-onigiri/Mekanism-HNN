@@ -19,6 +19,10 @@ public final class AddonTierSupport {
 
     public static boolean acceptsInstaller(ItemStack stack, FactoryTierDefinition tier) {
         String id = tier.id();
+        if (id.startsWith("ame_")) {
+            int index = (FactoryTiers.instant(tier) ? FactoryTiers.ASTRAL : FactoryTiers.AME).indexOf(tier);
+            return index > 0 && isAmeInstaller(stack, FactoryTiers.ASTRAL.get(index).id().substring("ame_astral_".length()));
+        }
         if (id.equals("creative")) return false;
         String mod = switch (id) {
             case "normal", "basic", "advanced", "elite", "ultimate" -> "mekanism";
@@ -31,7 +35,20 @@ public final class AddonTierSupport {
                 && stack.is(BuiltInRegistries.ITEM.get(new ResourceLocation(mod, id + "_tier_installer")));
     }
 
+    private static boolean isAmeInstaller(ItemStack stack, String name) {
+        return !stack.isEmpty() && BuiltInRegistries.ITEM.getKey(stack.getItem())
+                .equals(new ResourceLocation("astral_mekanism", name + "_tier_installer"));
+    }
+
     public static FactoryTierDefinition upgradeTarget(FactoryTierDefinition current, ItemStack installer) {
+        if (current.id().startsWith("ame_")) {
+            var chain = FactoryTiers.instant(current) ? FactoryTiers.ASTRAL : FactoryTiers.AME;
+            int index = chain.indexOf(current);
+            if (index < 0 || index + 1 == chain.size()) return null;
+            if (isAmeInstaller(installer, "astronomical_max")) return chain.get(chain.size() - 1);
+            var next = chain.get(index + 1);
+            return acceptsInstaller(installer, next) ? next : null;
+        }
         String[] candidates = switch (current.id()) {
             case "normal" -> new String[] {"basic"};
             case "basic" -> new String[] {"advanced"};

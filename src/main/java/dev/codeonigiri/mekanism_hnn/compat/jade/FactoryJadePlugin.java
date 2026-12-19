@@ -61,6 +61,15 @@ public final class FactoryJadePlugin implements IWailaPlugin, IBlockComponentPro
         int running = 0;
         for (int i = 0; i < count; i++) if (stats[3 + i * 2] == 0) running++;
         tooltip.add(Component.translatable("mekanism_hnn.jade.running", running, count));
+        if (count > 19) {
+            int[] stopped = new int[10];
+            for (int lane = 0; lane < count; lane++) stopped[stats[3 + lane * 2]]++;
+            for (int reason = 2; reason < stopped.length; reason++) {
+                if (stopped[reason] > 0) tooltip.add(Component.translatable("gui.mekanism_hnn.status." + reason)
+                        .append(" × " + stopped[reason]));
+            }
+            return;
+        }
         for (int lane = 0; lane < count; lane++) {
             int progress = stats[2 + lane * 2];
             int status = stats[3 + lane * 2];

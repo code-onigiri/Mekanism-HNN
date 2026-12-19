@@ -48,7 +48,8 @@ public final class FactoryBlock extends BlockTile<FactoryBlockEntity, BlockTypeT
         var type = new BlockTypeTile<>(() -> tileType, MekanismLang.DESCRIPTION_FACTORY);
         type.add(new AttributeGui(() -> MekanismHnn.FACTORY_MENU, null),
                 new AttributeStateFacing(), Attributes.REDSTONE,
-                new AttributeUpgradeSupport(FactoryTiers.supportsStack(tier)
+                new AttributeUpgradeSupport(FactoryTiers.instant(tier) ? EnumSet.of(Upgrade.ENERGY)
+                        : FactoryTiers.supportsStack(tier)
                         ? EnumSet.of(Upgrade.SPEED, Upgrade.ENERGY, Upgrade.valueOf("STACK"))
                         : EnumSet.of(Upgrade.SPEED, Upgrade.ENERGY)));
         return type;

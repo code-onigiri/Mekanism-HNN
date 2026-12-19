@@ -32,12 +32,32 @@ public final class FactoryTiers {
     private static final List<FactoryTierDefinition> MX = OPTIONAL.subList(0, 4);
     private static final List<FactoryTierDefinition> EM = OPTIONAL.subList(4, 9);
     private static final List<FactoryTierDefinition> EME = OPTIONAL.subList(9, 13);
+    static final List<FactoryTierDefinition> AME = List.of(
+            new FactoryTierDefinition("ame_essential", 12, 0xFF22F9, 1),
+            new FactoryTierDefinition("ame_basic_standard", 16, 0x5FFFB8, 1),
+            new FactoryTierDefinition("ame_advanced", 24, 0xFF806A, 1),
+            new FactoryTierDefinition("ame_elite", 32, 0x4BF8FF, 1),
+            new FactoryTierDefinition("ame_enchanted_ultimate", 48, 0xF787FF, 1),
+            new FactoryTierDefinition("ame_absolute_overclocked", 64, 0x5FFFB8, 1),
+            new FactoryTierDefinition("ame_supreme_quantum", 96, 0xFF806A, 1),
+            new FactoryTierDefinition("ame_cosmic_dense", 128, 0x4BF8FF, 1),
+            new FactoryTierDefinition("ame_infinite_multiversal", 192, 0xF787FF, 1),
+            new FactoryTierDefinition("ame_astral", 256, 0xD4A1FF, 1));
+    static final List<FactoryTierDefinition> ASTRAL = AME.stream().map(tier -> new FactoryTierDefinition(
+            "ame_astral_" + (tier.id().equals("ame_astral") ? "astronomical" : tier.id().substring(4)),
+            tier.processes(), tier.tint(), 1)).toList();
+
+    static final FactoryTierDefinition APPLIED = new FactoryTierDefinition("ame_applied", 1, 0xB799FF, 1);
+
+    static boolean instant(FactoryTierDefinition tier) {
+        return tier == APPLIED || tier.id().startsWith("ame_astral_");
+    }
 
     // The pre-release prototype registered every optional ID, even in vanilla Mekanism worlds.
     static final boolean RECOVERY = Boolean.getBoolean("mekanism_hnn.recoverTiers");
 
     static boolean supportsStack(FactoryTierDefinition tier) {
-        return MX.contains(tier) && ModList.get().isLoaded("mekanism_extras");
+        return (MX.contains(tier) || AME.contains(tier)) && ModList.get().isLoaded("mekanism_extras");
     }
 
     /** The tiers that can be registered in this mod-loading environment. */
@@ -50,6 +70,11 @@ public final class FactoryTiers {
         if (mx || RECOVERY) tiers.addAll(MX);
         if (em || RECOVERY) tiers.addAll(EM);
         if (RECOVERY || mx && em && ModList.get().isLoaded("emextras")) tiers.addAll(EME);
+        if (ModList.get().isLoaded("astral_mekanism")) {
+            tiers.addAll(AME);
+            tiers.addAll(ASTRAL);
+            tiers.add(APPLIED);
+        }
         return List.copyOf(tiers);
     }
 

@@ -25,27 +25,36 @@ repositories {
     maven { url = 'https://maven.shadowsoffire.dev/releases'; content { includeGroup 'dev.shadowsoffire' } }
 }
 
+def clientRun = gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'runClient' }
+def withAme = project.hasProperty('withAME') || (clientRun && !project.hasProperty('withoutAME'))
 dependencies {
     minecraft "net.minecraftforge:forge:${forge_version}"
     implementation fg.deobf("dev.codeonigiri:mek_tier_lib:${mek_tier_lib_version}")
     implementation fg.deobf('mekanism:Mekanism:1.20.1-10.4.16.80')
     implementation fg.deobf('dev.shadowsoffire:HostileNeuralNetworks:1.20.1-5.3.3') { transitive = false }
     implementation fg.deobf('dev.shadowsoffire:Placebo:1.20.1-8.6.3') { transitive = false }
-    def client = gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'runClient' }
-    def eme = client || project.hasProperty('withEME')
-    if (client || project.hasProperty('withExtraHNN')) runtimeOnly fg.deobf('curse.maven:extra-hostile-neural-networks-1162278:8004392')
+    // Only the two electronic machines link these APIs. Keep them off the base runtime classpath.
+    ['curse.maven:applied-energistics-2-223794:7148487', 'curse.maven:applied-flux-965012:7651647',
+     'curse.maven:astral-mekanism-1415150:9320136'].each { coordinate ->
+        if (withAme) implementation fg.deobf(coordinate)
+        else compileOnly fg.deobf(coordinate)
+    }
+    def eme = clientRun || withAme || project.hasProperty('withEME')
+    if (clientRun || project.hasProperty('withExtraHNN')) runtimeOnly fg.deobf('curse.maven:extra-hostile-neural-networks-1162278:8004392')
     if (eme || project.hasProperty('withMX')) {
         runtimeOnly fg.deobf('curse.maven:mekanism-extras-1026040:8247562')
         runtimeOnly fg.deobf('mekanism:Mekanism:1.20.1-10.4.16.80:generators')
     }
     if (eme || project.hasProperty('withEM')) {
-        runtimeOnly fg.deobf('curse.maven:evolved-mekanism-1230085:9352796')
+        runtimeOnly fg.deobf("curse.maven:evolved-mekanism-1230085:${withAme ? '7599591' : '9352796'}")
         runtimeOnly fg.deobf('curse.maven:iglee-library-541199:6987117')
     }
-    if (eme) runtimeOnly fg.deobf('curse.maven:evolved-mekanism-extras-1268159:9487943')
+    // AME 1.8.4 mixins target EMExtraFactoryType, removed in EME 1.5.1.
+    if (eme) runtimeOnly fg.deobf("curse.maven:evolved-mekanism-extras-1268159:${withAme ? '8472135' : '9487943'}")
 }
 
 apply from: 'compat.gradle'
+if (withAme) apply from: 'ame.gradle'
 
 minecraft {
     mappings channel: 'official', version: minecraft_version
@@ -74,6 +83,11 @@ ext.factoryTiers = ['normal', 'basic', 'advanced', 'elite', 'ultimate',
         'multiversal', 'creative', 'absolute_overclocked', 'supreme_quantum', 'cosmic_dense',
         'infinite_multiversal']
 ext.factoryKinds = ['simulation', 'loot']
+def ameNames = ['essential', 'basic_standard', 'advanced', 'elite', 'enchanted_ultimate',
+                'absolute_overclocked', 'supreme_quantum', 'cosmic_dense', 'infinite_multiversal']
+factoryTiers.addAll((ameNames + 'astral').collect { "ame_$it".toString() })
+factoryTiers.addAll((ameNames + 'astronomical').collect { "ame_astral_$it".toString() })
+factoryTiers.add('ame_applied')
 apply from: 'art.gradle'
 apply from: 'recipes.gradle'
 
@@ -83,19 +97,29 @@ tasks.register('factoryLanguages') {
     inputs.property('tiers', factoryTiers)
     outputs.dir(languages)
     doLast {
-        def ja = ['通常', '基本', '発展', '精鋭', '究極', 'アブソリュート', 'スプリーム', 'コズミック',
-                  'インフィニット', 'オーバークロック', '量子', '高密度', 'マルチバーサル', 'クリエイティブ',
-                  'アブソリュート・オーバークロック', 'スプリーム・量子', 'コズミック・高密度', 'インフィニット・マルチバーサル']
+        def ja = ['通常', '基本', '発展', '精鋭', '究極', '絶対', '至高', '宇宙', '無限',
+                  '超速', '量子', '高密', '多元', 'クリエイティブ',
+                  '絶対超速', '至高量子', '宇宙高密', '無限多元']
+        def ameJa = ['基礎型', '基本標準', '発展', '精鋭', '魔性究極', '絶対超速', '至高量子', '宇宙高密', '無限多元']
+        ja.addAll((ameJa + '天体級').collect { "AME $it" })
+        ja.addAll((ameJa + '天文級').collect { "AME ${it}天体型" })
+        ja.add('電子式')
         ['en_us', 'ja_jp'].each { locale ->
             def japanese = locale == 'ja_jp'
             def lang = new groovy.json.JsonSlurper().parse(file("src/gui/${locale}.json"))
             lang["itemGroup.${mod_id}"] = japanese ? 'Mekanism ニューラル工場' : 'Mekanism Neural Factories'
             factoryTiers.eachWithIndex { tier, i ->
-                def prefix = japanese ? ja[i] : tier.split('_').collect { it.capitalize() }.join(' ') + ' '
+                def name = tier.replaceFirst('^ame_astral_(.+)$', 'AME_$1_astral').replaceFirst('^ame_', 'AME_')
+                def prefix = japanese ? ja[i] : name.split('_').collect { it.capitalize() }.join(' ') + ' '
                 if (tier == 'normal') prefix = ''
                 ['block', 'container'].each { key ->
-                    lang["${key}.${mod_id}.simulation_factory_${tier}"] = prefix + (japanese ? 'シミュレーション工場' : 'Simulation Factory')
-                    lang["${key}.${mod_id}.loot_factory_${tier}"] = prefix + (japanese ? '戦利品製造工場' : 'Loot Fabrication Factory')
+                    if (tier == 'ame_applied' && !japanese) {
+                        lang["${key}.${mod_id}.simulation_factory_${tier}"] = 'Applied Simulation Chamber'
+                        lang["${key}.${mod_id}.loot_factory_${tier}"] = 'Applied Loot Fabricator'
+                        return
+                    }
+                    lang["${key}.${mod_id}.simulation_factory_${tier}"] = prefix + (japanese ? 'シミュレーションチャンバー' : 'Simulation Factory')
+                    lang["${key}.${mod_id}.loot_factory_${tier}"] = prefix + (japanese ? 'ルートファブリケータ' : 'Loot Fabrication Factory')
                 }
             }
             def target = languages.get().file("assets/${mod_id}/lang/${locale}.json").asFile

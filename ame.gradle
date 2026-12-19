@@ -1,0 +1,19 @@
+dependencies {
+    [
+            'curse.maven:mekanism-tools-268567:6552915',
+            'curse.maven:applied-mekanistics-574300:7244744',
+            'curse.maven:compact-mekanism-machines-1161015:7388773',
+            'curse.maven:mekanism-elements-1103224:8884438',
+            'curse.maven:geckolib-388172:7553267',
+            'curse.maven:advancedae-1084104:7939754',
+            'curse.maven:ae2addonlib-1366135:7668681',
+            'curse.maven:mega-cells-622112:6175008',
+            'curse.maven:botany-pots-353928:7612402',
+            'curse.maven:stack-upgrade-integration-1510741:8298822',
+            'curse.maven:guideme-1173950:7127447',
+            'curse.maven:patchouli-306770:7731017',
+            'curse.maven:glodium-957920:5226922',
+            'curse.maven:cloth-config-348521:5729105',
+            'curse.maven:bookshelf-228525:5423987'
+    ].each { runtimeOnly fg.deobf(it) }
+}

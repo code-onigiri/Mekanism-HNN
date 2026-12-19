@@ -21,8 +21,7 @@ tasks.register('generateFactoryArt') {
             target.parentFile.mkdirs()
             javax.imageio.ImageIO.write(image, 'png', target)
         }
-        // The shell, hazard stripe, port and top lamp come from the installed Mekanism pack.
-        // Only the display glass and non-Mekanism tiers' lamp strips belong to this pack.
+        // AME blocks are registered only with AME installed. The same jar serves both configurations.
         def lights = [normal:0x949494, absolute:0xe74c3c, supreme:0x1abc9c, cosmic:0x3498db, infinite:0xecf0f1,
                 overclocked:0xd35400, quantum:0x984dbc, dense:0x526a83, multiversal:0x16a085, creative:0xff7dd8,
                 absolute_overclocked:0xff6b35, supreme_quantum:0xc56cf0, cosmic_dense:0x6254db, infinite_multiversal:0x7bed9f]
@@ -41,20 +40,41 @@ tasks.register('generateFactoryArt') {
             json("${assets}/models/block/${kind}_display", [parent:'block/block', elements:[[
                     from:[left,8,-0.02], to:[16-left,14,-0.02],
                     faces:[north:[texture:'#glass', uv:[0,0,16-2*left,6], cullface:'north']]]]])
+            // AME's front has two recessed windows, separated by the native metal divider.
+            def windows = [[3,9], [11,13]].collect { x ->
+                [from:[x[0],10,-0.02], to:[x[1],13,-0.02],
+                 faces:[north:[texture:'#glass', uv:[x[0]-3,0,x[1]-3,3], cullface:'north']]]
+            }
+            json("${assets}/models/block/${kind}_ame_display", [parent:'block/block', elements:windows])
             ['idle','active'].each { state ->
                 boolean running = state == 'active'
                 def accent = loot ? (running ? 0xffd64b : 0x907238) : (running ? 0x12eed2 : 0x327672)
                 png("${kind}_${state}", display, ['.':0x191a1e, ':':0x284453, a:accent, s:0x455978,
                         w:running ? 0xffffff : 0x829299, h:running ? 0xf6ffae : 0x606e79])
+                def window = loot ? ['..aa....a.', '.awwa...aa', '..aa....a.'] : ['.a..a...a.', 'awaa.a...a', '.a..a...a.']
+                png("${kind}_ame_${state}", window, ['.':0x141416, a:accent, w:running ? 0xffffff : 0x829299])
                 project.ext.factoryTiers.each { tier ->
                     def id = "${kind}_factory_${tier}"
-                    def lamp = [parent:"mekanism:block/factory/front_led/${running ? 'active/' : ''}${lights.containsKey(tier) ? 'basic' : tier}"]
-                    if (lights.containsKey(tier)) lamp.textures = [led:"mekanism_hnn:block/lamp_${tier}"]
-                    def base = [parent:"${chassis}/base"]
-                    if (running) base.textures = [front:"${particle}_active"]
+                    boolean ame = tier.startsWith('ame_')
+                    def children = [:]
+                    if (tier == 'ame_applied') {
+                        children.base = [parent:'astral_mekanism:block/applied_machine/smelter']
+                    } else if (ame) {
+                        boolean astral = tier.startsWith('ame_astral_')
+                        def led = tier.substring(astral ? 11 : 4)
+                        if (led == 'astronomical') led = 'astral'
+                        children.base = [parent:"astral_mekanism:block/${astral ? 'astral' : 'normal'}_factory/energized_smelting/base"]
+                        children.front_led = [parent:"astral_mekanism:block/factory/led/${led}"]
+                    } else {
+                        children.base = [parent:"${chassis}/base"]
+                        if (running) children.base.textures = [front:"${particle}_active"]
+                        children.front_led = [parent:"mekanism:block/factory/front_led/${running ? 'active/' : ''}${lights.containsKey(tier) ? 'basic' : tier}"]
+                        if (lights.containsKey(tier)) children.front_led.textures = [led:"mekanism_hnn:block/lamp_${tier}"]
+                    }
+                    def face = ame ? "${kind}_ame" : kind
+                    children.display = [parent:"mekanism_hnn:block/${face}_display", textures:[glass:"mekanism_hnn:block/${face}_${state}"]]
                     json("${assets}/models/block/${id}_${state}", [loader:'forge:composite',parent:'block/block',
-                        textures:[particle:particle], children:[base:base,front_led:lamp,
-                        display:[parent:"mekanism_hnn:block/${kind}_display", textures:[glass:"mekanism_hnn:block/${kind}_${state}"]]]])
+                        textures:[particle:ame ? 'astral_mekanism:block/machine_base/back' : particle], children:children])
                 }
             }
             project.ext.factoryTiers.each { tier ->

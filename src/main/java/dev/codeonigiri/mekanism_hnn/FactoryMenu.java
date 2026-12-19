@@ -1,6 +1,7 @@
 package dev.codeonigiri.mekanism_hnn;
 
 import dev.codeonigiri.mek_tier_lib.client.FactoryScrollLayout;
+import java.util.BitSet;
 import java.util.List;
 import dev.shadowsoffire.hostilenetworks.item.DataModelItem;
 import mekanism.common.inventory.container.slot.IVirtualSlot;
@@ -13,11 +14,13 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.items.SlotItemHandler;
 
 public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity> {
-    public static final int CONFIGURE = 0, CLEAR = 9, SORT = 18, CANCEL = 19, SCROLL = 20, CHOOSE = 40;
+    public static final int CONFIGURE = 0, CLEAR = 9, SORT = 18, CANCEL = 19, CHOOSE = 40;
     public static final int RESET = CHOOSE - 1;
+    public static final int BULK = 20;
+    private BitSet bulkLanes;
     private static final int HEADER = 5;
     public int lanes, width, columns, inventoryY;
-    public boolean simulation;
+    public boolean simulation, applied;
     private int[] data;
     private SimpleContainer filters;
     private int playerStart;
@@ -38,6 +41,7 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
                 FactoryScrollLayout.PROCESS_STEP, FactoryScrollLayout.PROCESS_SLOT_WIDTH, 14);
         inventoryY = 125 + (lanes > columns ? FactoryScrollLayout.INVENTORY_Y_OFFSET : 0);
         simulation = tile.simulation();
+        applied = tile.tier() == FactoryTiers.APPLIED;
         filters = new SimpleContainer(simulation ? 0 : lanes * 2 + 1);
         data = new int[HEADER + 3 * lanes];
         trackArray(data);
@@ -96,9 +100,11 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
     public int progress(int lane) { return data[HEADER + 3 * lane + 1]; }
     public boolean training(int lane) { return (data[HEADER + 3 * lane + 2] & 1) != 0; }
     public boolean locked(int lane) { return (data[HEADER + 3 * lane + 2] & 2) != 0; }
+    public int modelSource(int lane) { return (data[HEADER + 3 * lane + 2] >>> 2) - 1; }
     public ItemStack prediction(int lane) { return filters.getItem(lane * 2); }
     public ItemStack choice(int lane) { return filters.getItem(lane * 2 + 1); }
     public int editingLane() { return data[4] - 1; }
+    public boolean supportsBulk() { return !simulation && lanes >= 16; }
     private ItemStack pending() { return filters.getItem(lanes * 2); }
     public List<ItemStack> candidates() {
         if (editingLane() < 0 || !FactoryBlockEntity.validPrediction(pending())) return List.of();
@@ -114,7 +120,8 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
         for (int i = 0; i < lanes; i++) {
             data[HEADER + 3 * i] = tile.status(i);
             data[HEADER + 3 * i + 1] = tile.progress(i);
-            data[HEADER + 3 * i + 2] = (tile.training(i) ? 1 : 0) | (tile.locked(i) ? 2 : 0);
+            data[HEADER + 3 * i + 2] = (tile.training(i) ? 1 : 0) | (tile.modelLocked(i) ? 2 : 0)
+                    | ((tile.sourceFor(i) + 1) << 2);
             if (!simulation) {
                 if (!ItemStack.matches(prediction(i), tile.prediction(i))) filters.setItem(i * 2, tile.prediction(i).copy());
                 if (!ItemStack.matches(choice(i), tile.choice(i))) filters.setItem(i * 2 + 1, tile.choice(i).copy());
@@ -130,18 +137,29 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
     @Override public boolean clickMenuButton(Player player, int button) {
         if (!stillValid(player)) return false;
         if (editingLane() >= 0) {
-            if (button != CANCEL && (button < RESET || !tile.select(editingLane(), pending(), button - CHOOSE))) return false;
+            if (button == BULK && supportsBulk()) {
+                toggleBulk();
+                return true;
+            }
+            if (button != CANCEL) {
+                int index = button - CHOOSE;
+                if (button < RESET || !tile.select(editingLane(), pending(), index)) return false;
+                if (bulkLanes != null) bulkLanes.stream().forEach(i -> tile.select(i, pending(), index));
+            }
             endSelection();
-        } else if (button >= RESET || button == CANCEL) return false;
-        else if (button >= SCROLL) return scrollTo(button - SCROLL);
+        } else if (button < 0) return scrollTo(firstLane + (button >= -64 ? -button : button + 64));
+        else if (button >= CANCEL) return false;
         else if (button == SORT) tile.toggleSorting();
         else if (button >= CONFIGURE) {
             int column = button % 9;
             if (column >= columns) return false;
             int lane = firstLane + column;
             if (tile.editing(lane)) return false;
-            if (simulation) tile.toggleTraining(lane);
-            else if (button >= CLEAR) {
+            if (simulation) {
+                if (button >= CLEAR && lanes > 1) {
+                    if (!tile.toggleSharing(lane)) return false;
+                } else tile.toggleTraining(lane);
+            } else if (button >= CLEAR) {
                 if (!tile.select(lane, ItemStack.EMPTY, -1)) return false;
             } else if (!beginSelection(lane)) return false;
         } else return false;
@@ -151,6 +169,10 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
 
     private boolean beginSelection(int lane) {
         ItemStack input = getCarried();
+        if (applied && !input.isEmpty() && !FactoryBlockEntity.validPrediction(input)) {
+            input = AppliedFactoryBlockEntity.cardInput(input);
+            if (input.isEmpty()) return false;
+        }
         if (input.isEmpty()) input = tile.inventory().getStackInSlot(lane * 4);
         if (input.isEmpty()) input = tile.prediction(lane);
         if (!FactoryBlockEntity.validPrediction(input) || DataModelItem.getStoredModel(input).get().fabDrops().isEmpty()) return false;
@@ -161,7 +183,27 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
         return true;
     }
 
+    // Only release lanes acquired by this menu; another player can have a picker open.
+    private void toggleBulk() {
+        if (bulkLanes != null) {
+            bulkLanes.stream().forEach(i -> tile.setEditing(i, false));
+            bulkLanes = null;
+            return;
+        }
+        bulkLanes = new BitSet(lanes);
+        for (int i = 0; i < lanes; i++) {
+            if (tile.editing(i)) continue;
+            ItemStack input = tile.inventory().getStackInSlot(i * 4);
+            ItemStack filter = tile.prediction(i);
+            if (!input.isEmpty() && !ItemStack.isSameItemSameTags(input, pending())) continue;
+            if (!filter.isEmpty() && !ItemStack.isSameItemSameTags(filter, pending())) continue;
+            bulkLanes.set(i);
+            tile.setEditing(i, true);
+        }
+    }
+
     private void endSelection() {
+        if (bulkLanes != null) toggleBulk();
         tile.setEditing(editingLane(), false);
         data[4] = 0;
         filters.setItem(lanes * 2, ItemStack.EMPTY);

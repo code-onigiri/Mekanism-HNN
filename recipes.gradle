@@ -10,16 +10,29 @@ tasks.register('generateFactoryRecipes') {
         def core = [basic:['basic','ingots/iron'], advanced:['infused','ingots/osmium'],
                     elite:['reinforced','ingots/gold'], ultimate:['atomic','gems/diamond']]
         def extras = [absolute:['radiance','gems/emerald'], supreme:['thermonuclear','ingots/netherite'],
-                      cosmic:['shining','ingots/refined_obsidian'], infinite:['spectrum','pellets/plutonium','pellets/polonium']]
+                      cosmic:['shining','gems/emerald'], infinite:['spectrum','pellets/plutonium','pellets/polonium']]
         def evolved = [overclocked:['hypercharged','ingots/uranium'], quantum:['subatomic','ingots/tin'],
                        dense:['singular','ingots/bronze'], multiversal:['exoversal','ingots/netherite']]
+        // AME energized-smelting inputs, copied from astral_mekanism 1.8.4 recipes.
+        def ame = [
+                essential:['astral_mekanism:alloy_elastic','minecraft:amethyst_block','astral_mekanism:vibration_control_circuit'],
+                basic_standard:['astral_mekanism:alloy_convergent','mekanism:ingot_bronze','minecraft:iron_ingot','astral_mekanism:resonance_control_circuit','mekanism:basic_control_circuit'],
+                advanced:['mekanism:alloy_infused','evolvedmekanism:ingot_refined_redstone','mekanism:alloy_infused','mekanism:advanced_control_circuit','mekanism:advanced_control_circuit'],
+                elite:['mekanism:alloy_reinforced','minecraft:gold_ingot','mekanism:alloy_reinforced','mekanism:elite_control_circuit','mekanism:elite_control_circuit'],
+                enchanted_ultimate:['astral_mekanism:alloy_enchanted','ae2:charged_certus_quartz_crystal','mekanism:alloy_atomic','astral_mekanism:enhanced_control_circuit','mekanism:ultimate_control_circuit'],
+                absolute_overclocked:['evolvedmekanism:alloy_hypercharged','minecraft:glowstone','mekanism_extras:alloy_radiance','emextras:absolute_overclocked_control_circuit','emextras:absolute_overclocked_control_circuit'],
+                supreme_quantum:['evolvedmekanism:alloy_subatomic','minecraft:shulker_shell','mekanism_extras:alloy_thermonuclear','emextras:supreme_quantum_control_circuit','emextras:supreme_quantum_control_circuit'],
+                cosmic_dense:['evolvedmekanism:alloy_singular','mekanism:ingot_refined_obsidian','mekanism_extras:alloy_shining','emextras:cosmic_dense_control_circuit','emextras:cosmic_dense_control_circuit'],
+                infinite_multiversal:['evolvedmekanism:alloy_exoversal','minecraft:netherite_ingot','mekanism_extras:alloy_spectrum','emextras:infinite_multiversal_control_circuit','emextras:infinite_multiversal_control_circuit'],
+                astral:['astral_mekanism:alloy_stardust','mekanism:pellet_polonium','astral_mekanism:alloy_stardust','astral_mekanism:illusion_control_circuit','astral_mekanism:illusion_control_circuit']
+        ]
         project.ext.factoryKinds.each { kind ->
             def id = { tier -> "mekanism_hnn:${kind}_factory_${tier}" }
-            def empty = { tier -> [type:'forge:nbt', item:id(tier)] }
-            def write = { tier, pattern, key ->
-                key.C = [tag:"forge:circuits/${tier}"]
+            def empty = { tier -> [type:'forge:nbt', item:id(tier), nbt:[:]] }
+            def write = { tier, pattern, key, condition=null ->
+                key.C = key.C ?: [tag:"forge:circuits/${tier}"]
                 def recipe = [type:'minecraft:crafting_shaped', pattern:pattern, key:key, result:[item:id(tier)]]
-                if (!core.containsKey(tier)) recipe.conditions = [[type:'forge:item_exists', item:id(tier)]]
+                if (!core.containsKey(tier)) recipe.conditions = [[type:'forge:item_exists', item:condition ?: id(tier)]]
                 new File(out, "${kind}_factory_${tier}.json").text = groovy.json.JsonOutput.toJson(recipe)
             }
             def chain = { provider, tiers, previous ->
@@ -33,10 +46,34 @@ tasks.register('generateFactoryRecipes') {
             chain('mekanism', core, 'normal')
             chain('mekanism_extras', extras, 'ultimate')
             chain('evolvedmekanism', evolved, 'ultimate')
-            [absolute:'overclocked', supreme:'quantum', cosmic:'dense', infinite:'multiversal'].each { mx, em ->
+            ['absolute':'overclocked', 'supreme':'quantum', 'cosmic':'dense', 'infinite':'multiversal'].each { mx, em ->
                 write("${mx}_${em}", ['ACT','PXQ','TCA'], [A:[tag:"mekanism_extras:alloys/${extras[mx][0]}"],
                       T:[tag:"evolvedmekanism:alloys/${evolved[em][0]}"], X:[item:'mekanism:steel_casing'],
                       P:empty(mx), Q:empty(em)])
+            }
+            write('ame_applied', ['ACA','CXC','ACA'],
+                    [A:[item:'astral_mekanism:autonomy_alloy_ingot'], C:[item:'astral_mekanism:autonomy_processor'],
+                     X:empty('ame_astral_essential')])
+            ['normal','astral'].each { family ->
+                def previous = 'normal'
+                ame.each { name, parts ->
+                    def tier = family == 'normal' ? "ame_${name}" : "ame_astral_${name == 'astral' ? 'astronomical' : name}"
+                    def key
+                    def pattern
+                    def gate = null
+                    if (name == 'essential') {
+                        gate = family == 'normal' ? 'astral_mekanism:essential_energized_smelter' : 'astral_mekanism:astral_energized_smelter'
+                        key = [A:[item:parts[0]], B:[type:'forge:nbt', item:gate, nbt:[:]], L:[item:parts[0]],
+                               C:[item:parts[2]], O:[item:parts[2]], M:empty(previous), S:[item:parts[1]]]
+                        pattern = ['ABL','CMO','ASL']
+                    } else {
+                        key = [A:[item:parts[0]], B:[item:parts[1]], C:[item:parts[2]], D:[item:parts[3]],
+                               E:empty(previous), F:[item:parts[4]]]
+                        pattern = ['ABC','DEF','ABC']
+                    }
+                    write(tier, pattern, key, gate)
+                    previous = tier
+                }
             }
         }
     }

@@ -33,19 +33,25 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.energy.EnergyStorage;
 import net.minecraftforge.items.ItemStackHandler;
 
-public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
+public class FactoryBlockEntity extends TileEntityConfigurableMachine {
+    interface Network {
+        boolean transferNetwork();
+        void requestEnergy(int amount);
+    }
     private static final int RUNNING = 0, UNSET = 1, INPUT = 2, OUTPUT = 3, ENERGY = 4,
-            REDSTONE = 5, INVALID = 6, UNTRAINED = 7, MAX_TRAINING = 8;
+            REDSTONE = 5, INVALID = 6, UNTRAINED = 7, MAX_TRAINING = 8, OFFLINE = 9;
     private final Upgrade stackUpgrade;
     final net.minecraft.util.RandomSource predictionRandom;
     private final FactoryTierDefinition tier;
     private final boolean simulation;
+    private final boolean instant;
     private final Lane[] lanes;
     private final ItemStackHandler inventory;
     private final Power power;
     final FactoryPorts ports;
     boolean upgrading;
     private int first, nextInput, used;
+    private int sharedModel = -1;
     private boolean sorting = true, sortNeeded = true;
 
     public FactoryBlockEntity(BlockPos pos, BlockState state, FactoryTierDefinition tier, boolean simulation) {
@@ -54,6 +60,7 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
         predictionRandom = simulation ? net.minecraft.util.RandomSource.create() : null;
         stackUpgrade = FactoryTiers.supportsStack(tier) ? Upgrade.valueOf("STACK") : null;
         this.simulation = simulation;
+        instant = FactoryTiers.instant(tier);
         lanes = new Lane[tier.processes()];
         Arrays.setAll(lanes, i -> new Lane());
         inventory = new Storage();
@@ -100,10 +107,43 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
         setChanged();
     }
 
+    boolean modelLocked(int i) {
+        return locked(i) || lanes[i].borrowers > 0;
+    }
+
+    private boolean canShare(int i) {
+        ItemStack stack = inventory.getStackInSlot(i * 4);
+        if (!stack.is(Hostile.Items.DATA_MODEL.get()) || lanes[i].training) return false;
+        var model = new CachedModel(stack, i * 4);
+        return model.isValid() && model.getTier() == ModelTier.SELF_AWARE;
+    }
+
+    boolean toggleSharing(int i) {
+        if (!simulation || lanes.length < 2 || !canShare(i)) return false;
+        sharedModel = sharedModel == i ? -1 : i;
+        sortNeeded = true;
+        setChanged();
+        return true;
+    }
+
+    // A job keeps its original model even if sharing is switched off or moved to a different lane.
+    int sourceFor(int i) {
+        if (lanes[i].borrowedFrom >= 0) return lanes[i].borrowedFrom;
+        if (sharedModel < 0 || training(i) || i != sharedModel && !inventory.getStackInSlot(i * 4).isEmpty()) return -1;
+        return sharedModel;
+    }
+
+    private int modelSlot(int i) {
+        int source = sourceFor(i);
+        return 4 * (source < 0 ? i : source);
+    }
+
     public void toggleTraining(int i) {
         if (simulation && i >= 0 && i < lanes.length && (lanes[i].training || HostileConfig.simModelUpgrade != 0)) {
             if (locked(i) && (lanes[i].status != INVALID && lanes[i].status != MAX_TRAINING || !refund(i))) return;
             lanes[i].training = !lanes[i].training;
+            if (sharedModel == i) sharedModel = -1;
+            sortNeeded = true;
             setChanged();
         }
     }
@@ -180,13 +220,14 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
             return false;
         }
         @Override public ItemStack extractItem(int slot, int count, boolean simulate) {
-            if (simulation && slot % 4 == 0 && locked(slot / 4)) return ItemStack.EMPTY;
+            if (simulation && slot % 4 == 0 && modelLocked(slot / 4)) return ItemStack.EMPTY;
             return super.extractItem(slot, count, simulate);
         }
         @Override protected void onContentsChanged(int slot) { inventoryChanged(slot); }
     }
 
     void inventoryChanged(int slot) {
+        if (slot == sharedModel * 4) sharedModel = -1;
         if (slot % 4 <= (simulation ? 1 : 0)) sortNeeded = true;
         setChanged();
     }
@@ -196,8 +237,13 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
         ItemStack held = ItemStack.EMPTY, prediction = ItemStack.EMPTY, choice = ItemStack.EMPTY;
         int ticks, duration, cost, roll = -1, status = UNSET;
         boolean training, editing;
+        int borrowedFrom = -1, borrowers;
 
         void finish() {
+            if (borrowedFrom >= 0) {
+                lanes[borrowedFrom].borrowers--;
+                borrowedFrom = -1;
+            }
             held = ItemStack.EMPTY;
             ticks = duration = cost = 0;
             roll = -1;
@@ -211,6 +257,7 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
             }
             if (!held.isEmpty()) {
                 tag.put("held", held.save(new CompoundTag()));
+                if (borrowedFrom >= 0) tag.putInt("borrowedFrom", borrowedFrom);
                 tag.putInt("ticks", ticks);
                 tag.putInt("duration", duration);
                 tag.putInt("cost", cost);
@@ -223,6 +270,8 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
             prediction = ItemStack.of(tag.getCompound("prediction"));
             choice = ItemStack.of(tag.getCompound("choice"));
             held = ItemStack.of(tag.getCompound("held"));
+            borrowedFrom = tag.contains("borrowedFrom") ? tag.getInt("borrowedFrom") : -1;
+            borrowers = 0;
             ticks = tag.getInt("ticks");
             duration = tag.getInt("duration");
             cost = tag.getInt("cost");
@@ -231,7 +280,7 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
     }
 
     private boolean acceptsInput(int i, ItemStack input) {
-        return simulation ? DataModelItem.matchesInput(inventory.getStackInSlot(i * 4), input)
+        return simulation ? DataModelItem.matchesInput(inventory.getStackInSlot(modelSlot(i)), input)
                 : ItemStack.isSameItemSameTags(lanes[i].prediction, input);
     }
 
@@ -279,11 +328,17 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
 
     @Override protected void onUpdateServer() {
         super.onUpdateServer();
+        if (sharedModel >= 0 && !canShare(sharedModel)) {
+            sharedModel = -1;
+            sortNeeded = true;
+        }
         if (sorting && sortNeeded && lanes.length > 1) distributeInputs();
         used = 0;
         boolean active = false;
         if (!mekanism.common.util.MekanismUtils.canFunction(this)) {
             for (Lane lane : lanes) lane.status = REDSTONE;
+        } else if (this instanceof Network network) {
+            if (!editing(0)) active = processNetwork(network);
         } else {
             // Rotate FE priority each tick, but input priority only when a job reserves an item.
             int start = nextInput;
@@ -320,24 +375,54 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
 
     }
 
+    ItemStack networkInput() {
+        if (!simulation) return validChoice(lanes[0]) ? prediction(0) : ItemStack.EMPTY;
+        var stack = inventory.getStackInSlot(0);
+        if (stack.isEmpty()) return ItemStack.EMPTY;
+        var model = new CachedModel(stack, 0);
+        if (!model.isValid() || model.getTier() == ModelTier.FAULTY || training(0) && !canTrain(model)) return ItemStack.EMPTY;
+        return model.getModel().input();
+    }
+
+    private boolean processNetwork(Network network) {
+        Lane lane = lanes[0];
+        // Bound work to the largest Astral factory's 256 stacks, even with infinite ME cells.
+        for (int batch = 0; batch < 256; batch++) {
+            int status = network.transferNetwork() ? (locked(0) ? RUNNING : begin(0, lane)) : OFFLINE;
+            if (status == RUNNING) status = advance(0, lane);
+            if (batch == 0) lane.status = status;
+            if (status != RUNNING || lane.training) break;
+        }
+        if (lane.status != RUNNING) return false;
+        setChanged();
+        return true;
+    }
+
     private int begin(int i, Lane lane) {
         int base = i * 4;
-        ItemStack stack = inventory.getStackInSlot(base);
         if (!simulation) {
             if (lane.choice.isEmpty()) return UNSET;
             if (!validChoice(lane)) return INVALID;
             if (!fits(base + 1, lane.choice)) return OUTPUT;
-            return start(i, lane, 60, HostileConfig.fabPowerCost, 64);
+            return start(i, lane, 60, HostileConfig.fabPowerCost, instant ? room(base + 1, lane.choice) : 64);
         }
+        int slot = modelSlot(i);
+        ItemStack stack = inventory.getStackInSlot(slot);
         if (stack.isEmpty()) return UNSET;
         if (!stack.is(Hostile.Items.DATA_MODEL.get()) || stack.getCount() != 1) return INVALID;
-        var model = new CachedModel(stack, base);
+        var model = new CachedModel(stack, slot);
         if (!model.isValid()) return INVALID;
         if (model.getTier() == ModelTier.FAULTY) return UNTRAINED;
         if (lane.training && !canTrain(model)) return MAX_TRAINING;
         if (!lane.training && (!fits(base + 2, model.getModel().baseDrop()) || !fits(base + 3, model.getPredictionDrop()))) return OUTPUT;
-        return start(i, lane, 300, model.getModel().simCost(),
-                lane.training ? model.getNextTierData() - model.getData() : 64);
+        int limit = 64;
+        if (lane.training) limit = model.getNextTierData() - model.getData();
+        else if (instant) limit = Math.min(room(base + 2, model.getModel().baseDrop()), room(base + 3, model.getPredictionDrop()));
+        return start(i, lane, 300, model.getModel().simCost(), limit);
+    }
+
+    private int room(int slot, ItemStack result) {
+        return result.isEmpty() ? 64 : (result.getMaxStackSize() - inventory.getStackInSlot(slot).getCount()) / result.getCount();
     }
 
     private int advance(int base, Lane lane) {
@@ -348,9 +433,23 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
             return RUNNING;
         }
         if (simulation) {
-            ItemStack stack = inventory.getStackInSlot(base);
-            var model = new CachedModel(stack, base);
+            int slot = modelSlot(base / 4);
+            ItemStack stack = inventory.getStackInSlot(slot);
+            var model = new CachedModel(stack, slot);
             if (!model.isValid() || model.getTier() == ModelTier.FAULTY || !DataModelItem.matchesInput(stack, lane.held)) return INVALID;
+            if (instant && !lane.training) {
+                // begin() reserved space for the worst case. Roll separately, write stacks and NBT once.
+                int count = lane.held.getCount();
+                int hits = 0;
+                float accuracy = model.getAccuracy();
+                for (int n = 0; n < count; n++) if (predictionRandom.nextFloat() <= accuracy) hits++;
+                ItemStack generic = model.getModel().baseDrop();
+                put(base + 2, generic.copyWithCount(generic.getCount() * count));
+                if (hits > 0) put(base + 3, model.getPredictionDrop().copyWithCount(hits));
+                DataModelItem.setIters(stack, (int) Math.min(Integer.MAX_VALUE, (long) DataModelItem.getIters(stack) + count));
+                lane.finish();
+                return RUNNING;
+            }
             while (!lane.held.isEmpty()) {
                 if (lane.training) {
                     if (!canTrain(model)) return MAX_TRAINING;
@@ -367,12 +466,13 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
                     put(base + 3, specific);
                     lane.roll = -1;
                 }
-                DataModelItem.setIters(stack, DataModelItem.getIters(stack) + 1);
+                int iterations = DataModelItem.getIters(stack);
+                if (iterations < Integer.MAX_VALUE) DataModelItem.setIters(stack, iterations + 1);
                 lane.held.shrink(1);
             }
         } else {
             if (!validChoice(lane)) return INVALID;
-            int room = (lane.choice.getMaxStackSize() - inventory.getStackInSlot(base + 1).getCount()) / lane.choice.getCount();
+            int room = room(base + 1, lane.choice);
             if (room == 0 || !fits(base + 1, lane.choice)) return OUTPUT;
             int count = Math.min(room, lane.held.getCount());
             put(base + 1, lane.choice.copyWithCount(count * lane.choice.getCount()));
@@ -411,15 +511,27 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
             double efficiency = (double) upgradeComponent.getUpgrades(Upgrade.ENERGY) / Upgrade.ENERGY.getMax();
             int multiplier = MekanismConfig.general.maxUpgradeMultiplier.get();
             int cost = (int) Math.ceil(baseCost * Math.pow(multiplier, 2 * speed - efficiency));
-            if (power.getEnergyStored() < cost) return ENERGY;
-            int parallel = parallelism();
-            int count = Math.min(Math.min(limit, parallel), input.getCount());
-            if (cost > 0) count = Math.min(count, power.getEnergyStored() / cost);
+            int count = Math.min(instant ? limit : Math.min(limit, parallelism()), input.getCount());
+            if (this instanceof Network network) {
+                int target = (int) Math.min((long) cost * count, Math.min(power.getMaxEnergyStored(), Integer.MAX_VALUE - used));
+                if (target > power.getEnergyStored()) network.requestEnergy(target - power.getEnergyStored());
+            }
+            if (cost > 0) count = Math.min(count, Math.min(power.getEnergyStored(), Integer.MAX_VALUE - used) / cost);
+            if (count == 0) return ENERGY;
             lane.cost = cost * count;
+            lane.held = inventory.extractItem(slot, count, false);
+            if (simulation && modelSlot(i) != i * 4) {
+                lane.borrowedFrom = sharedModel;
+                lanes[sharedModel].borrowers++;
+            }
+            // Astral factories charge one tick per operation, before another lane can claim the same FE.
+            if (instant) {
+                power.pay(lane.cost);
+                return RUNNING;
+            }
             lane.ticks = simulation ? -1 : 0;
             // HNN inference/training has a start tick and a separate unpaid completion tick.
             lane.duration = Math.max(1, (int) (runtime * Math.pow(multiplier, -speed)) - (simulation ? 1 : 0));
-            lane.held = inventory.extractItem(slot, count, false);
             return RUNNING;
         }
         return INPUT;
@@ -465,6 +577,7 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
         tag.putInt("energy", power.getEnergyStored());
         tag.putInt("first", first);
         tag.putInt("nextInput", nextInput);
+        if (sharedModel >= 0) tag.putInt("sharedModel", sharedModel);
         tag.putBoolean("sorting", sorting);
         var jobs = new ListTag();
         for (Lane lane : lanes) {
@@ -495,6 +608,8 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
         items.putInt("Size", inventory.getSlots());
         inventory.deserializeNBT(items);
         for (int i = 0; i < lanes.length; i++) lanes[i].load(jobs.getCompound(i));
+        for (Lane lane : lanes) if (lane.borrowedFrom >= 0) lanes[lane.borrowedFrom].borrowers++;
+        sharedModel = tag.contains("sharedModel") ? tag.getInt("sharedModel") : -1;
         power.restore(tag.getInt("energy"));
         first = tag.getInt("first");
         nextInput = tag.getInt("nextInput");

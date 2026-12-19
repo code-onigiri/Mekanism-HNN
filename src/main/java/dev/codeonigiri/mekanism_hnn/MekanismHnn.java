@@ -29,12 +29,19 @@ public final class MekanismHnn {
     public static final Map<String, FactoryRegistrations.TierMachine<FactoryBlock, FactoryBlockEntity>> SIMULATION =
             FactoryRegistrations.registerTierMachines(BLOCKS, ITEMS, BLOCK_ENTITIES, "simulation_factory_",
                     FactoryTiers.ALL, tier -> new FactoryBlock(tier, tileType(tier.id(), true), true),
-                    (tier, pos, state) -> new FactoryBlockEntity(pos, state, tier, true));
+                    (tier, pos, state) -> createFactory(pos, state, tier, true));
 
     public static final Map<String, FactoryRegistrations.TierMachine<FactoryBlock, FactoryBlockEntity>> LOOT =
             FactoryRegistrations.registerTierMachines(BLOCKS, ITEMS, BLOCK_ENTITIES, "loot_factory_",
                     FactoryTiers.ALL, tier -> new FactoryBlock(tier, tileType(tier.id(), false), false),
-                    (tier, pos, state) -> new FactoryBlockEntity(pos, state, tier, false));
+                    (tier, pos, state) -> createFactory(pos, state, tier, false));
+
+    private static FactoryBlockEntity createFactory(net.minecraft.core.BlockPos pos,
+            net.minecraft.world.level.block.state.BlockState state,
+            dev.codeonigiri.mek_tier_lib.api.FactoryTierDefinition tier, boolean simulation) {
+        return tier == FactoryTiers.APPLIED ? AppliedFactoryBlockEntity.create(pos, state, simulation)
+                : new FactoryBlockEntity(pos, state, tier, simulation);
+    }
 
     private static TileEntityTypeRegistryObject<FactoryBlockEntity> tileType(String id, boolean simulation) {
         var machine = (simulation ? SIMULATION : LOOT).get(id);

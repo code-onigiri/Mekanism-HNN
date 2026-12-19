@@ -238,6 +238,56 @@ public final class FactoryGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void sharedModel(GameTestHelper test) {
+        var sim = place(test, true, "basic", BlockPos.ZERO);
+        var inv = sim.inventory();
+        var player = test.makeMockSurvivalPlayer();
+        player.setPos(sim.getBlockPos().getCenter());
+        var menu = new FactoryMenu(1, player.getInventory(), sim);
+        var creeper = model("creeper");
+        var source = trained(creeper);
+        DataModelItem.setData(source, 6);
+        inv.setStackInSlot(0, source);
+        test.assertFalse(menu.clickMenuButton(player, FactoryMenu.CLEAR), "Shared an immature model");
+        DataModelItem.setData(source, 1254);
+        test.assertTrue(menu.clickMenuButton(player, FactoryMenu.CLEAR) && menu.modelSource(2) == 0,
+                "Self-aware model unavailable on an empty lane");
+        sim.energy().receiveEnergy(500_000, false);
+        inv.setStackInSlot(1, creeper.input().copyWithCount(3));
+        sim.predictionRandom.setSeed(222); // First three draws: .737, .999, .372.
+        tick(sim, 301);
+        int hits = 0;
+        for (int i = 0; i < 3; i++) {
+            test.assertTrue(inv.getStackInSlot(4 * i + 1).isEmpty() && inv.extractItem(4 * i + 2, 64, false).getCount() == 1,
+                    "Incorrect shared catalyst or generic output count");
+            hits += inv.extractItem(4 * i + 3, 64, false).getCount();
+        }
+        test.assertTrue(hits == 2 && DataModelItem.getIters(source) == 3 && inv.getStackInSlot(4).isEmpty()
+                && inv.getStackInSlot(8).isEmpty() && sim.energy().getEnergyStored() == 500_000 - 3 * 299 * creeper.simCost(),
+                "Shared attempts were duplicated, rolled together, or not charged individually");
+
+        sim.toggleSorting();
+        inv.setStackInSlot(8, trained(model("blaze")));
+        inv.setStackInSlot(5, creeper.input().copy());
+        tick(sim, 5);
+        sim.load(sim.saveWithoutMetadata());
+        menu.broadcastChanges();
+        test.assertTrue(menu.modelSource(1) == 0 && menu.modelSource(2) == -1 && menu.locked(0) && !sim.locked(0),
+                "Shared reference or source lock lost after reload");
+        test.assertTrue(menu.clickMenuButton(player, FactoryMenu.CLEAR + 2) && sim.sourceFor(1) == 0
+                && inv.extractItem(0, 1, false).isEmpty(), "Switch redirected an active job or released its source");
+        tick(sim, 296);
+        test.assertTrue(DataModelItem.getIters(inv.extractItem(0, 1, false)) == 4 && sim.sourceFor(1) == 2,
+                "Borrowed model not released or charged correctly");
+        sim.toggleTraining(1);
+        test.assertTrue(sim.sourceFor(1) == -1 && sim.sourceFor(0) == 2, "Sharing leaked into training");
+        menu.clickMenuButton(player, FactoryMenu.CLEAR + 2);
+        test.assertTrue(sim.sourceFor(0) == -1, "Sharing did not stop");
+        menu.removed(player);
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void trainingAndRedstone(GameTestHelper test) {
         var sim = place(test, true, "normal", BlockPos.ZERO);
         ItemStack stack = trained(model("creeper"));
@@ -324,10 +374,151 @@ public final class FactoryGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void bulkFabrication(GameTestHelper test) {
+        if (!ModList.get().isLoaded("emextras")) {
+            test.succeed();
+            return;
+        }
+        var player = test.makeMockSurvivalPlayer();
+        var small = place(test, false, "cosmic", BlockPos.ZERO);
+        player.setPos(small.getBlockPos().getCenter());
+        var single = new FactoryMenu(1, player.getInventory(), small);
+        var prediction = model("creeper").getPredictionDrop();
+        small.inventory().setStackInSlot(0, prediction.copy());
+        single.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        test.assertFalse(single.clickMenuButton(player, FactoryMenu.BULK), "Bulk enabled at 15 lanes");
+        single.removed(player);
+
+        var fab = place(test, false, "cosmic_dense", new BlockPos(1, 0, 0));
+        var menu = new FactoryMenu(2, player.getInventory(), fab);
+        fab.inventory().setStackInSlot(0, prediction.copy());
+        fab.select(15, prediction, 0);
+        fab.select(2, model("blaze").getPredictionDrop(), 0);
+        fab.inventory().setStackInSlot(12, model("enderman").getPredictionDrop());
+        var other = fab.choice(2).copy();
+        menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        test.assertTrue(menu.clickMenuButton(player, FactoryMenu.BULK) && fab.editing(15)
+                && !fab.editing(2) && !fab.editing(3), "Wrong set of lanes paused");
+        menu.clickMenuButton(player, FactoryMenu.CANCEL);
+        test.assertTrue(!fab.editing(15) && fab.choice(1).isEmpty(), "Cancel changed settings or left a lane paused");
+        menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        menu.clickMenuButton(player, FactoryMenu.BULK);
+        menu.clickMenuButton(player, FactoryMenu.CHOOSE + 1);
+        for (int i : new int[]{0, 1, 15}) {
+            test.assertTrue(!fab.editing(i) && ItemStack.matches(fab.choice(i), model("creeper").fabDrops().get(1)),
+                    "Missed bulk choice on lane " + i);
+        }
+        test.assertTrue(ItemStack.matches(fab.choice(2), other) && fab.choice(3).isEmpty(), "Overwrote another model");
+        menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        menu.clickMenuButton(player, FactoryMenu.BULK);
+        menu.clickMenuButton(player, FactoryMenu.RESET);
+        test.assertTrue(fab.choice(15).isEmpty() && ItemStack.matches(fab.choice(2), other), "Bulk reset mismatch");
+        menu.removed(player);
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void astralFactories(GameTestHelper test) {
+        if (!ModList.get().isLoaded("astral_mekanism")) {
+            test.assertFalse(MekanismHnn.LOOT.containsKey("ame_essential"), "AME registered without its mod");
+            test.succeed();
+            return;
+        }
+        var creeper = model("creeper");
+        var normal = place(test, true, "ame_astral", BlockPos.ZERO);
+        normal.inventory().setStackInSlot(0, trained(creeper));
+        normal.inventory().setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.get(), 2));
+        normal.energy().receiveEnergy(500_000, false);
+        normal.getComponent().addUpgrades(Upgrade.valueOf("STACK"), 1);
+        tick(normal, 1);
+        test.assertTrue(normal.laneInput(0).getCount() == 2 && normal.inventory().getStackInSlot(2).isEmpty(),
+                "Normal AME tier must retain timed stack processing");
+
+        var sim = place(test, true, "ame_astral_astronomical", new BlockPos(1, 0, 0));
+        sim.inventory().setStackInSlot(1020, trained(creeper));
+        sim.inventory().setStackInSlot(1021, new ItemStack(Hostile.Items.PREDICTION_MATRIX.get(), 64));
+        sim.energy().receiveEnergy(64 * creeper.simCost(), false);
+        tick(sim, 1);
+        test.assertTrue(sim.used() == 64 * creeper.simCost() && sim.inventory().getStackInSlot(1022).getCount() == 64
+                && !sim.locked(255) && !sim.getComponent().supports(Upgrade.SPEED), "Astral simulation batch failed");
+
+        var fab = place(test, false, "ame_astral_astronomical", new BlockPos(2, 0, 0));
+        fab.inventory().setStackInSlot(1020, sim.inventory().extractItem(1023, 4, false));
+        var player = test.makeMockSurvivalPlayer();
+        player.setPos(fab.getBlockPos().getCenter());
+        var menu = new FactoryMenu(1, player.getInventory(), fab);
+        for (int command : new int[]{-64, -64, -64, -55}) menu.clickMenuButton(player, command);
+        test.assertTrue(menu.firstLane() == 247 && menu.clickMenuButton(player, FactoryMenu.CONFIGURE + 8)
+                && menu.editingLane() == 255 && menu.clickMenuButton(player, FactoryMenu.CHOOSE), "Cannot select last lane");
+        for (int command : new int[]{-128, -128, -128, -119}) menu.clickMenuButton(player, command);
+        test.assertTrue(menu.firstLane() == 0, "Cannot scroll back");
+        menu.removed(player);
+        fab.load(fab.saveWithoutMetadata());
+        fab.energy().receiveEnergy(256, false);
+        tick(fab, 1);
+        test.assertTrue(fab.used() == 256 && fab.inventory().getStackInSlot(1021).getCount() == 32,
+                "Astral fabrication exceeded available power");
+        fab.energy().receiveEnergy(1024, false);
+        tick(fab, 2);
+        test.assertTrue(fab.inventory().getStackInSlot(1021).getCount() == 64 && !fab.locked(255)
+                && fab.inventory().getStackInSlot(1020).getCount() == 2 && fab.energy().getEnergyStored() == 768,
+                "Astral fabrication overcharged or consumed blocked input");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void appliedMachines(GameTestHelper test) {
+        if (!ModList.get().isLoaded("astral_mekanism")) {
+            test.assertFalse(MekanismHnn.SIMULATION.containsKey("ame_applied"), "Electronic machine without AME");
+            test.succeed();
+            return;
+        }
+        var sim = place(test, true, "ame_applied", BlockPos.ZERO);
+        var creeper = model("creeper");
+        sim.inventory().setStackInSlot(0, trained(creeper));
+        sim.inventory().setStackInSlot(1, creeper.input().copy());
+        sim.energy().receiveEnergy(100_000, false);
+        tick(sim, 1);
+        test.assertTrue(sim.status(0) == 9 && sim.used() == 0 && !sim.inventory().getStackInSlot(1).isEmpty(),
+                "Disconnected machine consumed inputs");
+        var fab = place(test, false, "ame_applied", new BlockPos(1, 0, 0));
+        var player = test.makeMockSurvivalPlayer();
+        player.setPos(fab.getBlockPos().getCenter());
+        var menu = new FactoryMenu(1, player.getInventory(), fab);
+        var card = new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("astral_mekanism", "item_information_card")));
+        menu.setCarried(card);
+        test.assertFalse(menu.clickMenuButton(player, FactoryMenu.CONFIGURE), "Unconfigured card accepted");
+        CardTest.store(card, creeper.getPredictionDrop());
+        test.assertTrue(menu.clickMenuButton(player, FactoryMenu.CONFIGURE)
+                && menu.clickMenuButton(player, FactoryMenu.CHOOSE + 1)
+                && ItemStack.matches(fab.choice(0), creeper.fabDrops().get(1))
+                && ItemStack.matches(fab.networkInput(), creeper.getPredictionDrop())
+                && menu.getCarried() == card, "Information card did not configure fabrication");
+        menu.setCarried(ItemStack.EMPTY);
+        menu.removed(player);
+        test.succeed();
+    }
+
+    private static class CardTest {
+        static void store(ItemStack card, ItemStack prediction) {
+            var item = (astral_mekanism.item.recipecard.ItemIngredientCardItem) card.getItem();
+            item.getConfigInventory(card).setStack(0, new appeng.api.stacks.GenericStack(
+                    appeng.api.stacks.AEItemKey.of(prediction), 1));
+        }
+    }
+
+    @GameTest(template = "empty")
+    public static void appliedStorage(GameTestHelper test) {
+        if (ModList.get().isLoaded("astral_mekanism")) AppliedGameTests.run(test);
+        else test.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void recipesAndTiers(GameTestHelper test) {
         var mods = ModList.get();
         int expected = 5 + (mods.isLoaded("mekanism_extras") ? 4 : 0) + (mods.isLoaded("evolvedmekanism") ? 5 : 0) + (mods.isLoaded("emextras") ? 4 : 0);
         if (FactoryTiers.RECOVERY) expected = 18;
+        if (mods.isLoaded("astral_mekanism")) expected += 21;
         test.assertTrue(MekanismHnn.SIMULATION.size() == expected && MekanismHnn.LOOT.size() == expected, "Incorrect enabled tiers");
         var player = test.makeMockSurvivalPlayer();
         var grid = new TransientCraftingContainer(new CraftingMenu(0, player.getInventory()), 3, 3);
@@ -348,7 +539,9 @@ public final class FactoryGameTests {
                 }
                 test.assertTrue(recipe.matches(grid, test.getLevel()) && recipe.assemble(grid, test.getLevel().registryAccess())
                         .is(entry.getValue().asItem()), "Cannot craft " + id);
-                for (int slot : entry.getKey().contains("_") ? new int[]{3, 5} : new int[]{4}) {
+                boolean fusion = entry.getKey().contains("_") && !entry.getKey().startsWith("ame_");
+                boolean entryTier = entry.getKey().matches("ame_(astral_)?essential");
+                for (int slot : fusion ? new int[]{3, 5} : entryTier ? new int[]{1, 4} : new int[]{4}) {
                     var clean = grid.getItem(slot);
                     grid.setItem(slot, clean.copy().setHoverName(Component.literal("modified")));
                     test.assertFalse(recipe.matches(grid, test.getLevel()), "Modified machine consumed by " + id);

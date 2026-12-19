@@ -122,7 +122,12 @@ public final class FactoryClient {
                     int parts = menu.simulation ? 4 : 2;
                     int columnSlot = i - menu.firstLane() * parts;
                     widget.hover((s, g, mx, my) -> {
-                        if (!menu.slots.get(columnSlot + menu.firstLane() * parts).hasItem()) s.displayTooltips(g, mx, my, text("slot." + role));
+                        int lane = menu.firstLane() + columnSlot / parts;
+                        if (role == 0 && menu.modelSource(lane) >= 0 && menu.modelSource(lane) != lane) {
+                            s.displayTooltips(g, mx, my, text("borrow", menu.modelSource(lane) + 1));
+                        } else if (!menu.slots.get(columnSlot + menu.firstLane() * parts).hasItem()) {
+                            s.displayTooltips(g, mx, my, text("slot." + role));
+                        }
                     });
                 }
             }
@@ -135,8 +140,11 @@ public final class FactoryClient {
                     }
                     @Override public void renderToolTip(GuiGraphics g, int mx, int my) {
                         int lane = menu.firstLane() + col;
-                        displayTooltips(g, mx, my, text("lane", lane + 1, text("status." + menu.status(lane)), menu.progress(lane),
-                                text(menu.simulation ? menu.training(lane) ? "inference" : "train" : "select")));
+                        var hint = text(menu.simulation ? menu.training(lane) ? "inference" : "train" : menu.applied ? "card" : "select");
+                        if (menu.simulation && menu.lanes > 1) {
+                            hint = hint.copy().append("\n").append(text(menu.modelSource(lane) == lane ? "unshare" : "share"));
+                        }
+                        displayTooltips(g, mx, my, text("lane", lane + 1, text("status." + menu.status(lane)), menu.progress(lane), hint));
                     }
                 });
                 progress.active = true;
@@ -172,10 +180,21 @@ public final class FactoryClient {
         private final class DropWindow extends GuiWindow {
             private final GuiScrollBar scroll;
             private final Component title = text("choose", menu.editingLane() + 1);
+            private MekanismButton bulkButton;
+            private boolean bulk;
 
             DropWindow(List<ItemStack> drops, int rows) {
-                super(FactoryScreen.this, (imageWidth - 138) / 2, 40, 138, 46 + 18 * Math.min(rows, 4), WindowType.UNSPECIFIED);
+                super(FactoryScreen.this, (imageWidth - 138) / 2, 40, 138,
+                        (menu.supportsBulk() ? 64 : 46) + 18 * Math.min(rows, 4), WindowType.UNSPECIFIED);
                 interactionStrategy = InteractionStrategy.NONE;
+                if (menu.supportsBulk()) {
+                    bulkButton = addChild(new MekanismButton(gui(), relativeX + 7, relativeY + height - 41, width - 14, 16,
+                            text("bulk", OnOff.of(false).getTextComponent()), () -> {
+                                bulk = !bulk;
+                                bulkButton.setMessage(text("bulk", OnOff.of(bulk).getTextComponent()));
+                                send(FactoryMenu.BULK);
+                            }, (s, g, x, y) -> s.displayTooltips(g, x, y, text("bulk_hint"))));
+                }
                 addChild(new MekanismButton(gui(), relativeX + 7, relativeY + height - 23, width - 14, 16,
                         text("none"), () -> send(FactoryMenu.RESET), null));
                 scroll = rows > 4 ? addChild(new GuiScrollBar(gui(), relativeX + 118, relativeY + 19, 72, () -> rows, () -> 4)) : null;
@@ -209,7 +228,8 @@ public final class FactoryClient {
         }
 
         private List<Component> filterTooltip(ItemStack stack) {
-            return stack.isEmpty() ? List.of(text("select")) : List.of(stack.getHoverName(), text("select"));
+            var hint = text(menu.applied ? "card" : "select");
+            return stack.isEmpty() ? List.of(hint) : List.of(stack.getHoverName(), hint);
         }
 
 
@@ -248,7 +268,13 @@ public final class FactoryClient {
         }
         @Override public void mekTierLib$scrollBy(int amount) {
             if (!menu.scrollTo(menu.firstLane() + amount)) return;
-            send(FactoryMenu.SCROLL + menu.firstLane());
+            int remaining = amount;
+            while (remaining != 0) {
+                // Vanilla sends a signed byte. Reserve all non-negative values for menu actions.
+                int step = Math.max(-64, Math.min(64, remaining));
+                send(step < 0 ? step - 64 : -step);
+                remaining -= step;
+            }
             int parts = menu.simulation ? 4 : 2;
             for (int i = 0; i < menu.lanes * parts; i++) {
                 Slot slot = menu.slots.get(i);
@@ -258,11 +284,23 @@ public final class FactoryClient {
 
         @Override protected void drawForegroundText(GuiGraphics graphics, int mouseX, int mouseY) {
             renderTitleText(graphics);
+            if (menu.applied) {
+                graphics.drawString(font, "ME", 14, 49, titleTextColor(), false);
+                var state = text("status." + menu.status(0));
+                drawTextScaledBound(graphics, state, 14, 62, titleTextColor(), 63);
+            }
             graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, titleTextColor(), false);
             Component info = summary(true);
             graphics.drawString(font, info, imageWidth - font.width(info) - 7, inventoryLabelY, titleTextColor(), false);
             for (int col = 0; col < menu.columns; col++) {
-                if (menu.training(menu.firstLane() + col)) graphics.drawString(font, "T", menu.laneX(col) - 2, 58, 0x187334, false);
+                int lane = menu.firstLane() + col;
+                int source = menu.modelSource(lane);
+                if (source >= 0 && source != lane) {
+                    drawTextScaledBound(graphics, Integer.toString(source + 1), menu.laneX(col) + 1, 20, 0x115B65, 14);
+                }
+                if (source == lane || menu.training(lane)) {
+                    graphics.drawString(font, source == lane ? "S" : "T", menu.laneX(col) - 2, 58, 0x187334, false);
+                }
             }
         }
     }

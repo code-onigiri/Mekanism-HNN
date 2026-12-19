@@ -29,13 +29,17 @@ public final class FactoryJeiPlugin implements IModPlugin {
 
     @Override
     public void registerRecipes(IRecipeRegistration registration) {
-        MekanismHnn.SIMULATION.values().forEach(factory -> registration.addIngredientInfo(
-                factory.item().get(),
-                Component.translatableWithFallback("mekanism_hnn.jei.simulation_factory",
-                        "Processes Data Models using matching inputs, energy, and catalysts. Use the Factory Installer to upgrade.")));
-        MekanismHnn.LOOT.values().forEach(factory -> registration.addIngredientInfo(
-                factory.item().get(),
-                Component.translatableWithFallback("mekanism_hnn.jei.loot_factory",
-                        "Fabricates selected drops from model predictions using energy. Use the Factory Installer to upgrade.")));
+        MekanismHnn.SIMULATION.forEach((tier, factory) -> registration.addIngredientInfo(
+                factory.item().get(), info(tier, "simulation_factory")));
+        MekanismHnn.LOOT.forEach((tier, factory) -> registration.addIngredientInfo(
+                factory.item().get(), info(tier, "loot_factory")));
+    }
+
+    private static Component info(String tier, String kind) {
+        var info = Component.translatable("mekanism_hnn.jei." + kind);
+        if (tier.equals("ame_applied")) return Component.translatable("mekanism_hnn.jei.applied." + kind);
+        if (tier.startsWith("ame_")) info.append("\n").append(Component.translatable(
+                tier.startsWith("ame_astral_") ? "mekanism_hnn.jei.astral" : "mekanism_hnn.jei.ame"));
+        return info;
     }
 }
