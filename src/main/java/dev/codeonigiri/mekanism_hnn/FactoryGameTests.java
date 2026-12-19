@@ -136,6 +136,37 @@ public final class FactoryGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void chooseDropBeforeProcessing(GameTestHelper test) {
+        var fab = place(test, false, "basic", BlockPos.ZERO);
+        var player = test.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(fab.getBlockPos().getCenter());
+        var menu = new FactoryMenu(1, player.getInventory(), fab);
+        var creeper = model("creeper");
+        fab.energy().receiveEnergy(100_000, false);
+        fab.inventory().setStackInSlot(0, creeper.getPredictionDrop().copy());
+        test.assertTrue(menu.clickMenuButton(player, FactoryMenu.CONFIGURE), "Cannot open item selection");
+        tick(fab, 80);
+        test.assertTrue(!fab.locked(0) && fab.choice(0).isEmpty() && fab.inventory().getStackInSlot(0).getCount() == 1,
+                "Opening selector consumed a prediction or chose a default");
+        test.assertFalse(menu.clickMenuButton(player, FactoryMenu.CHOOSE + 999), "Accepted unknown drop");
+        menu.clickMenuButton(player, FactoryMenu.CHOOSE + 1);
+        tick(fab, 10);
+        menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        int energy = fab.energy().getEnergyStored();
+        tick(fab, 80);
+        test.assertTrue(fab.locked(0) && fab.energy().getEnergyStored() == energy && fab.inventory().getStackInSlot(1).isEmpty(),
+                "Running fabrication continued while selecting");
+        menu.clickMenuButton(player, FactoryMenu.CANCEL);
+        tick(fab, 51);
+        test.assertTrue(ItemStack.matches(fab.inventory().getStackInSlot(1), creeper.fabDrops().get(1)),
+                "Cancel changed the selected output");
+        menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        menu.removed(player);
+        test.assertFalse(fab.editing(0), "Closing menu left fabrication paused");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void sharedPredictions(GameTestHelper test) {
         var fab = place(test, false, "basic", BlockPos.ZERO);
         var creeper = model("creeper");

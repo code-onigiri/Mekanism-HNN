@@ -11,6 +11,9 @@ import net.minecraft.world.inventory.Slot;
 import mekanism.client.gui.GuiConfigurableTile;
 import mekanism.client.gui.element.GuiElement;
 import mekanism.client.gui.element.GuiInsetElement;
+import mekanism.client.gui.element.window.GuiWindow;
+import mekanism.client.gui.element.scroll.GuiScrollBar;
+import mekanism.common.inventory.container.SelectedWindowData.WindowType;
 import mekanism.client.SpecialColors;
 import mekanism.client.render.MekanismRenderer;
 import mekanism.client.render.IFancyFontRenderer.TextAlignment;
@@ -59,6 +62,7 @@ public final class FactoryClient {
     private static final class FactoryScreen extends GuiConfigurableTile<FactoryBlockEntity, FactoryMenu> implements FactoryScrollAccess {
         private static final SlotType[] TYPES = {SlotType.INPUT, SlotType.INPUT_2, SlotType.OUTPUT_2, SlotType.OUTPUT};
         private boolean dragging;
+        private DropWindow picker;
 
         FactoryScreen(FactoryMenu menu, Inventory inv, Component title) {
             super(menu, inv, title);
@@ -119,7 +123,7 @@ public final class FactoryClient {
                 GuiProgress progress = addElement(new GuiProgress(() -> menu.progress(menu.firstLane() + col) / 100D, ProgressType.DOWN, this, x + 4, 52) {
                     @Override public boolean isValidClickButton(int button) { return button == 0 || button == 1; }
                     @Override public void onClick(double mx, double my, int button) {
-                        send((hasShiftDown() ? FactoryMenu.CLEAR : button == 1 ? FactoryMenu.REVERSE : FactoryMenu.CONFIGURE) + col);
+                        configure(col);
                     }
                     @Override public void updateTooltip(int mx, int my) {
                         int lane = menu.firstLane() + col;
@@ -130,10 +134,65 @@ public final class FactoryClient {
                 progress.active = true;
                 if (!menu.simulation) {
                     addElement(new GuiSlot(SlotType.INPUT_2, this, x - 1, 33).with(SlotOverlay.SELECT).stored(() -> menu.prediction(menu.firstLane() + col))
-                            .hover(s -> filterTooltip(menu.prediction(menu.firstLane() + col))).click((b, mx, my) -> send(FactoryMenu.CONFIGURE + col)));
+                            .hover(s -> filterTooltip(menu.prediction(menu.firstLane() + col))).click((b, mx, my) -> configure(col)));
                     addElement(new GuiSlot(SlotType.OUTPUT_2, this, x - 1, 72).with(SlotOverlay.SELECT).stored(() -> menu.choice(menu.firstLane() + col))
-                            .hover(s -> filterTooltip(menu.choice(menu.firstLane() + col))).click((b, mx, my) -> send(FactoryMenu.CONFIGURE + col)));
+                            .hover(s -> filterTooltip(menu.choice(menu.firstLane() + col))).click((b, mx, my) -> configure(col)));
                 }
+            }
+        }
+
+        private boolean configure(int column) {
+            return send((hasShiftDown() ? FactoryMenu.CLEAR : FactoryMenu.CONFIGURE) + column);
+        }
+
+        @Override public void containerTick() {
+            super.containerTick();
+            if (menu.editingLane() < 0) {
+                if (picker != null) {
+                    if (getWindows().contains(picker)) picker.close();
+                    picker = null;
+                }
+            } else if (picker == null) {
+                var drops = menu.candidates();
+                if (!drops.isEmpty()) {
+                    picker = new DropWindow(drops, Math.ceilDiv(drops.size(), 6));
+                    addWindow(picker);
+                }
+            }
+        }
+
+        private final class DropWindow extends GuiWindow {
+            private final GuiScrollBar scroll;
+            private final Component title = text("choose", menu.editingLane() + 1);
+
+            DropWindow(List<ItemStack> drops, int rows) {
+                super(FactoryScreen.this, (imageWidth - 138) / 2, 40, 138, 26 + 18 * Math.min(rows, 4), WindowType.UNSPECIFIED);
+                interactionStrategy = InteractionStrategy.NONE;
+                scroll = rows > 4 ? addChild(new GuiScrollBar(gui(), relativeX + 118, relativeY + 19, 72, () -> rows, () -> 4)) : null;
+                int left = relativeX + (scroll != null ? 7 : (width - 18 * Math.min(6, drops.size())) / 2);
+                for (int i = 0; i < Math.min(24, drops.size()); i++) {
+                    int cell = i;
+                    addChild(new GuiSlot(SlotType.NORMAL, gui(), left + i % 6 * 18, relativeY + 19 + i / 6 * 18)
+                            .setRenderHover(true).stored(() -> index(cell) < drops.size() ? drops.get(index(cell)) : ItemStack.EMPTY)
+                            .hover(s -> index(cell) < drops.size() ? List.of(drops.get(index(cell)).getHoverName()) : List.of())
+                            .click((b, x, y) -> index(cell) < drops.size() && send(FactoryMenu.CHOOSE + index(cell))));
+                }
+            }
+
+            private int index(int cell) { return cell + (scroll == null ? 0 : scroll.getCurrentSelection() * 6); }
+
+            @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
+                return scroll != null && scroll.adjustScroll(dy);
+            }
+
+            @Override public void renderForeground(GuiGraphics g, int x, int y) {
+                super.renderForeground(g, x, y);
+                drawTitleText(g, title, 7);
+            }
+
+            @Override public void close() {
+                if (menu.editingLane() >= 0) send(FactoryMenu.CANCEL);
+                super.close();
             }
         }
 
@@ -146,7 +205,7 @@ public final class FactoryClient {
         @Override public boolean mekTierLib$isProcessSlot(Slot slot) { return slot.index < menu.lanes * (menu.simulation ? 4 : 2); }
         @Override public boolean mekTierLib$isProcessSlotVisible(Slot slot) { return slot.isActive(); }
         @Override public boolean mekTierLib$isProcessWidget(GuiElement widget) {
-            return (widget instanceof GuiSlot || widget instanceof GuiProgress) && widget.getRelativeY() < 108;
+            return !widget.isOverlay && (widget instanceof GuiSlot || widget instanceof GuiProgress) && widget.getRelativeY() < 108;
         }
         @Override public int mekTierLib$getGuiLeft() { return leftPos; }
         @Override public int mekTierLib$getGuiTop() { return topPos; }
@@ -160,7 +219,7 @@ public final class FactoryClient {
             return mekTierLib$getTrackLeft() + Math.round((float) travel() * menu.firstLane() / (menu.lanes - menu.columns));
         }
         @Override public boolean mekTierLib$isProcessArea(double x, double y) {
-            return mekTierLib$hasProcessScroll() && getWindowHovering(x, y) == null
+            return picker == null && mekTierLib$hasProcessScroll() && getWindowHovering(x, y) == null
                     && x >= leftPos + mekTierLib$getTrackLeft() && x < leftPos + mekTierLib$getTrackRight()
                     && y >= topPos + 10 && y <= topPos + mekTierLib$getTrackY() + 5;
         }

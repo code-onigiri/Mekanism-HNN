@@ -1,7 +1,7 @@
 package dev.codeonigiri.mekanism_hnn;
 
 import dev.codeonigiri.mek_tier_lib.client.FactoryScrollLayout;
-import dev.shadowsoffire.hostilenetworks.Hostile;
+import java.util.List;
 import dev.shadowsoffire.hostilenetworks.item.DataModelItem;
 import mekanism.common.inventory.container.slot.IVirtualSlot;
 import mekanism.common.inventory.container.tile.MekanismTileContainer;
@@ -13,8 +13,8 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.items.SlotItemHandler;
 
 public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity> {
-    public static final int CONFIGURE = 0, REVERSE = 9, CLEAR = 18, SORT = 27, SCROLL = 28;
-    private static final int HEADER = 4;
+    public static final int CONFIGURE = 0, CLEAR = 9, SORT = 18, CANCEL = 19, SCROLL = 20, CHOOSE = 40;
+    private static final int HEADER = 5;
     public int lanes, width, columns, inventoryY;
     public boolean simulation;
     private int[] data;
@@ -37,7 +37,7 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
                 FactoryScrollLayout.PROCESS_STEP, FactoryScrollLayout.PROCESS_SLOT_WIDTH, 14);
         inventoryY = 125 + (lanes > columns ? FactoryScrollLayout.INVENTORY_Y_OFFSET : 0);
         simulation = tile.simulation();
-        filters = new SimpleContainer(simulation ? 0 : lanes * 2);
+        filters = new SimpleContainer(simulation ? 0 : lanes * 2 + 1);
         data = new int[HEADER + 3 * lanes];
         trackArray(data);
         var handler = tile.inventory();
@@ -97,6 +97,12 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
     public boolean locked(int lane) { return (data[HEADER + 3 * lane + 2] & 2) != 0; }
     public ItemStack prediction(int lane) { return filters.getItem(lane * 2); }
     public ItemStack choice(int lane) { return filters.getItem(lane * 2 + 1); }
+    public int editingLane() { return data[4] - 1; }
+    private ItemStack pending() { return filters.getItem(lanes * 2); }
+    public List<ItemStack> candidates() {
+        if (editingLane() < 0 || !FactoryBlockEntity.validPrediction(pending())) return List.of();
+        return DataModelItem.getStoredModel(pending()).get().fabDrops();
+    }
 
     private void sync() {
         if (inv.player.level().isClientSide) return;
@@ -122,39 +128,47 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
 
     @Override public boolean clickMenuButton(Player player, int button) {
         if (!stillValid(player)) return false;
-        if (button >= SCROLL) return scrollTo(button - SCROLL);
-        if (button == SORT) tile.toggleSorting();
+        if (editingLane() >= 0) {
+            if (button != CANCEL && (button < CHOOSE || !tile.select(editingLane(), pending(), button - CHOOSE))) return false;
+            endSelection();
+        } else if (button >= CHOOSE || button == CANCEL) return false;
+        else if (button >= SCROLL) return scrollTo(button - SCROLL);
+        else if (button == SORT) tile.toggleSorting();
         else if (button >= CONFIGURE) {
             int column = button % 9;
             if (column >= columns) return false;
             int lane = firstLane + column;
+            if (tile.editing(lane)) return false;
             if (simulation) tile.toggleTraining(lane);
-            else if (button >= CLEAR) tile.select(lane, ItemStack.EMPTY, -1);
-            else select(lane, button >= REVERSE ? -1 : 1);
+            else if (button >= CLEAR) {
+                if (!tile.select(lane, ItemStack.EMPTY, -1)) return false;
+            } else if (!beginSelection(lane)) return false;
         } else return false;
         broadcastChanges();
         return true;
     }
 
-    private void select(int lane, int direction) {
+    private boolean beginSelection(int lane) {
         ItemStack input = getCarried();
         if (input.isEmpty()) input = tile.inventory().getStackInSlot(lane * 4);
         if (input.isEmpty()) input = tile.prediction(lane);
-        if (!input.is(Hostile.Items.PREDICTION)) return;
-        var holder = DataModelItem.getStoredModel(input);
-        if (!holder.isBound()) return;
-        var drops = holder.get().fabDrops();
-        if (drops.isEmpty()) return;
-        int next = direction > 0 ? 0 : drops.size() - 1;
-        if (ItemStack.isSameItemSameComponents(input, tile.prediction(lane))) {
-            for (int i = 0; i < drops.size(); i++) {
-                if (ItemStack.matches(drops.get(i), tile.choice(lane))) {
-                    next = Math.floorMod(i + direction, drops.size());
-                    break;
-                }
-            }
-        }
-        tile.select(lane, input, next);
+        if (!FactoryBlockEntity.validPrediction(input) || DataModelItem.getStoredModel(input).get().fabDrops().isEmpty()) return false;
+        // Automation can move the original while the window is open. Never resolve the click against a different model.
+        filters.setItem(lanes * 2, input.copyWithCount(1));
+        data[4] = lane + 1;
+        tile.setEditing(lane, true);
+        return true;
+    }
+
+    private void endSelection() {
+        tile.setEditing(editingLane(), false);
+        data[4] = 0;
+        filters.setItem(lanes * 2, ItemStack.EMPTY);
+    }
+
+    @Override public void removed(Player player) {
+        if (!player.level().isClientSide && editingLane() >= 0) endSelection();
+        super.removed(player);
     }
 
     @Override public ItemStack quickMoveStack(Player player, int index) {

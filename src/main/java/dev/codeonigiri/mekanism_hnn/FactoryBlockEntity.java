@@ -117,8 +117,14 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
         return false;
     }
 
-    private static boolean validPrediction(ItemStack stack) {
+    static boolean validPrediction(ItemStack stack) {
         return stack.is(Hostile.Items.PREDICTION) && DataModelItem.getStoredModel(stack).isBound();
+    }
+
+    boolean editing(int i) { return lanes[i].editing; }
+    void setEditing(int i, boolean editing) {
+        lanes[i].editing = editing;
+        sortNeeded = true;
     }
 
     public boolean select(int i, ItemStack stack, int index) {
@@ -128,10 +134,11 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
             if (locked(i) && !refund(i)) return false;
             lane.prediction = lane.choice = ItemStack.EMPTY;
         } else {
-            if (locked(i) || !validPrediction(stack)) return false;
+            if (!validPrediction(stack)) return false;
             var model = DataModelItem.getStoredModel(stack).get();
             var drops = model.fabDrops();
             if (index >= drops.size() || drops.get(index).isEmpty()) return false;
+            if (locked(i) && !ItemStack.isSameItemSameComponents(stack, lane.held) && !refund(i)) return false;
             lane.prediction = model.getPredictionDrop();
             lane.choice = drops.get(index).copy();
         }
@@ -183,7 +190,7 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
     private final class Lane {
         ItemStack held = ItemStack.EMPTY, prediction = ItemStack.EMPTY, choice = ItemStack.EMPTY;
         int ticks, duration, cost, roll = -1, status = UNSET;
-        boolean training;
+        boolean training, editing;
 
         void finish() {
             held = ItemStack.EMPTY;
@@ -227,10 +234,12 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
     private void distributeInputs() {
         int offset = simulation ? 1 : 0;
         for (int source = offset; source < inventory.getSlots(); source += 4) {
+            if (editing(source / 4)) continue;
             ItemStack input = inventory.getStackInSlot(source);
             if (input.isEmpty()) continue;
             int total = 0, targets = 0;
             for (int slot = offset; slot < inventory.getSlots(); slot += 4) {
+                if (editing(slot / 4)) continue;
                 ItemStack current = inventory.getStackInSlot(slot);
                 if (!current.isEmpty() && !ItemStack.isSameItemSameComponents(current, input)) continue;
                 if (!current.isEmpty() && slot < source) {
@@ -245,6 +254,7 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
             int overflow = total - available;
             for (int n = 0; n < lanes.length; n++) {
                 int i = (nextInput + n) % lanes.length;
+                if (editing(i)) continue;
                 int slot = i * 4 + offset;
                 ItemStack current = inventory.getStackInSlot(slot);
                 if (!current.isEmpty() && !ItemStack.isSameItemSameComponents(current, input)) continue;
@@ -274,7 +284,7 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
             int start = nextInput;
             for (int n = 0; n < lanes.length; n++) {
                 int i = (start + n) % lanes.length;
-                if (locked(i)) continue;
+                if (editing(i) || locked(i)) continue;
                 Lane lane = lanes[i];
                 lane.status = begin(i, lane);
                 if (lane.status == RUNNING) {
@@ -285,7 +295,7 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
             for (int n = 0; n < lanes.length; n++) {
                 int i = (first + n) % lanes.length;
                 Lane lane = lanes[i];
-                if (!locked(i)) continue;
+                if (editing(i) || !locked(i)) continue;
                 if (lane.ticks == -1) {
                     lane.ticks = 0;
                     continue;
@@ -387,7 +397,9 @@ public final class FactoryBlockEntity extends TileEntityConfigurableMachine {
 
     private int start(int i, Lane lane, int runtime, int baseCost, int limit) {
         for (int n = 0; n < (sorting ? lanes.length : 1); n++) {
-            int slot = (i + n) % lanes.length * 4 + (simulation ? 1 : 0);
+            int source = (i + n) % lanes.length;
+            if (editing(source)) continue;
+            int slot = source * 4 + (simulation ? 1 : 0);
             ItemStack input = inventory.getStackInSlot(slot);
             if (input.isEmpty() || !acceptsInput(i, input)) continue;
             // Mekanism's getTicksD/getEnergyPerTick curves, sampled once for this job.
