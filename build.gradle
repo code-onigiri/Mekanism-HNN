@@ -1,72 +1,63 @@
 plugins {
-    id 'net.neoforged.moddev' version '2.0.107'
+    id 'java'
+    id 'net.minecraftforge.gradle' version '6.0.54'
 }
 
 group = mod_group_id
 version = mod_version
-base.archivesName = mod_id
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+base.archivesName = "${mod_id}-forge-${minecraft_version}"
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 repositories {
+    mavenCentral()
+    maven { url = 'https://modmaven.dev'; content { includeGroup 'mekanism' } }
     maven { url = 'https://cursemaven.com/'; content { includeGroup 'curse.maven' } }
     maven { url = 'https://maven.shadowsoffire.dev/releases'; content { includeGroup 'dev.shadowsoffire' } }
 }
 
-configurations {
-    clientRuntimeMods
-}
-
 dependencies {
-    implementation 'curse.maven:mekanism-268560:7904058'
-    implementation 'curse.maven:hostile-neural-networks-552574:9712530'
-    implementation 'dev.shadowsoffire:Placebo:1.21.1-9.9.0'
-    implementation 'dev.codeonigiri.mek_tier_lib:mek-tier-lib:0.1.0'
-
-    clientRuntimeMods 'curse.maven:extra-hostile-neural-networks-1162278:8531861'
-    // Clients always get the addons; the flags opt other runs into the same dependencies.
-    def eme = project.hasProperty('withEME')
-    def mx = eme || project.hasProperty('withMX') ? 'runtimeOnly' : 'clientRuntimeMods'
-    def em = eme || project.hasProperty('withEM') ? 'runtimeOnly' : 'clientRuntimeMods'
-    add(mx, 'curse.maven:mekanism-extras-1026040:9476799')
-    add(mx, 'curse.maven:mekanism-generators-268566:7904061')
-    add(em, 'curse.maven:evolved-mekanism-1230085:9685802')
-    add(em, 'curse.maven:iglee-library-541199:7000755')
-    add(eme ? 'runtimeOnly' : 'clientRuntimeMods', 'curse.maven:evolved-mekanism-extras-1268159:8678947')
+    minecraft "net.minecraftforge:forge:${forge_version}"
+    implementation fg.deobf('mekanism:Mekanism:1.20.1-10.4.16.80')
+    implementation fg.deobf('dev.shadowsoffire:HostileNeuralNetworks:1.20.1-5.3.3') { transitive = false }
+    implementation fg.deobf('dev.shadowsoffire:Placebo:1.20.1-8.6.3') { transitive = false }
+    def client = gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'runClient' }
+    def eme = client || project.hasProperty('withEME')
+    if (client || project.hasProperty('withExtraHNN')) runtimeOnly fg.deobf('curse.maven:extra-hostile-neural-networks-1162278:8004392')
+    if (eme || project.hasProperty('withMX')) {
+        runtimeOnly fg.deobf('curse.maven:mekanism-extras-1026040:8247562')
+        runtimeOnly fg.deobf('mekanism:Mekanism:1.20.1-10.4.16.80:generators')
+    }
+    if (eme || project.hasProperty('withEM')) {
+        runtimeOnly fg.deobf('curse.maven:evolved-mekanism-1230085:9352796')
+        runtimeOnly fg.deobf('curse.maven:iglee-library-541199:6987117')
+    }
+    if (eme) runtimeOnly fg.deobf('curse.maven:evolved-mekanism-extras-1268159:9487943')
 }
 
 apply from: 'compat.gradle'
 
-neoForge {
-    version = neoforge_version
+minecraft {
+    mappings channel: 'official', version: minecraft_version
+    accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
     runs {
-        client {
-            client()
-            if (project.hasProperty('quickPlayWorld')) programArguments.addAll '--quickPlaySingleplayer', project.property('quickPlayWorld')
-        }
-        server { server(); programArgument '--nogui' }
-        gameTestServer {
-            type = 'gameTestServer'
-            systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
-        }
-        data {
-            data()
-            programArguments.addAll '--mod', mod_id, '--all', '--output', file('src/generated/resources').absolutePath,
-                    '--existing', file('src/main/resources').absolutePath
-        }
         configureEach {
-            gameDirectory = file("${project.findProperty('trialRunRoot') ?: 'run'}/${name}")
-            if (project.hasProperty('recoverTiers')) systemProperty 'mekanism_hnn.recoverTiers', 'true'
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', file('build/createSrgToMcp/output.srg').absolutePath
+            workingDirectory file("${project.findProperty('trialRunRoot') ?: 'run/forge-1.20.1'}/${name}")
+            mods { "${mod_id}" { source sourceSets.main } }
         }
+        client {
+            if (project.hasProperty('quickPlayWorld')) args '--quickPlaySingleplayer', project.property('quickPlayWorld')
+        }
+        server { args '--nogui' }
+        gameTestServer { property 'forge.enabledGameTestNamespaces', mod_id }
     }
-    mods { "${mod_id}" { sourceSet sourceSets.main } }
 }
 
-// NeoForge discovers mods on the launch classpath, not its legacy library list.
-tasks.named('runClient', JavaExec) {
-    classpath configurations.clientRuntimeMods
+jar {
+    manifest.attributes('Implementation-Version': mod_version)
+    finalizedBy 'reobfJar'
 }
-
-sourceSets.main.resources.srcDir 'src/generated/resources'
 
 ext.factoryTiers = ['normal', 'basic', 'advanced', 'elite', 'ultimate',
         'absolute', 'supreme', 'cosmic', 'infinite', 'overclocked', 'quantum', 'dense',
@@ -109,8 +100,8 @@ processResources {
             mod_id: mod_id, mod_name: mod_name, mod_version: mod_version,
             mod_license: mod_license, mod_authors: mod_authors,
             mod_description: mod_description, loader_version_range: loader_version_range,
-            neo_version_range: neo_version_range, minecraft_version_range: minecraft_version_range,
+            forge_version_range: forge_version_range, minecraft_version_range: minecraft_version_range,
             mekanism_version_range: mekanism_version_range
     ])
-    filesMatching('META-INF/neoforge.mods.toml') { expand project.properties }
+    filesMatching('META-INF/mods.toml') { expand inputs.properties }
 }

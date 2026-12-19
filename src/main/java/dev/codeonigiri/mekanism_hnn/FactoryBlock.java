@@ -5,7 +5,7 @@ import mekanism.api.Upgrade;
 import mekanism.common.MekanismLang;
 import mekanism.common.block.attribute.AttributeUpgradeSupport;
 import mekanism.common.block.attribute.AttributeGui;
-import mekanism.common.block.attribute.AttributeSideConfig;
+import java.util.EnumSet;
 import mekanism.common.block.attribute.AttributeStateFacing;
 import mekanism.common.block.attribute.Attributes;
 import mekanism.common.block.prefab.BlockTile;
@@ -24,7 +24,7 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.BlockHitResult;
 
@@ -47,10 +47,10 @@ public final class FactoryBlock extends BlockTile<FactoryBlockEntity, BlockTypeT
             TileEntityTypeRegistryObject<FactoryBlockEntity> tileType, FactoryTierDefinition tier) {
         var type = new BlockTypeTile<>(() -> tileType, MekanismLang.DESCRIPTION_FACTORY);
         type.add(new AttributeGui(() -> MekanismHnn.FACTORY_MENU, null),
-                AttributeSideConfig.ELECTRIC_MACHINE, new AttributeStateFacing(), Attributes.REDSTONE,
-                FactoryTiers.supportsStack(tier)
-                        ? AttributeUpgradeSupport.create(Upgrade.SPEED, Upgrade.ENERGY, Upgrade.valueOf("STACK"))
-                        : AttributeUpgradeSupport.SPEED_ENERGY);
+                new AttributeStateFacing(), Attributes.REDSTONE,
+                new AttributeUpgradeSupport(FactoryTiers.supportsStack(tier)
+                        ? EnumSet.of(Upgrade.SPEED, Upgrade.ENERGY, Upgrade.valueOf("STACK"))
+                        : EnumSet.of(Upgrade.SPEED, Upgrade.ENERGY)));
         return type;
     }
 
@@ -59,9 +59,9 @@ public final class FactoryBlock extends BlockTile<FactoryBlockEntity, BlockTypeT
     }
 
     @Override
-    protected ItemInteractionResult useItemOn(net.minecraft.world.item.ItemStack stack, BlockState state,
-            net.minecraft.world.level.Level level, BlockPos pos, Player player, InteractionHand hand,
-            BlockHitResult hit) {
+    public InteractionResult use(BlockState state, net.minecraft.world.level.Level level, BlockPos pos,
+            Player player, InteractionHand hand, BlockHitResult hit) {
+        var stack = player.getItemInHand(hand);
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof FactoryBlockEntity factory) {
             FactoryTierDefinition nextTier = AddonTierSupport.upgradeTarget(tier, stack);
             if (nextTier != null && player.mayBuild() && level.mayInteract(player, pos)) {
@@ -73,20 +73,20 @@ public final class FactoryBlock extends BlockTile<FactoryBlockEntity, BlockTypeT
                             .setValue(HorizontalDirectionalBlock.FACING, state.getValue(HorizontalDirectionalBlock.FACING))
                             .setValue(ACTIVE, state.getValue(ACTIVE));
                     var prepared = nextBlock.newBlockEntity(pos, upgradedState);
-                    if (prepared == null || !factory.copyStateTo(prepared)) return ItemInteractionResult.FAIL;
+                    if (prepared == null || !factory.copyStateTo(prepared)) return InteractionResult.FAIL;
 
                     factory.upgrading = true;
                     if (!level.setBlock(pos, upgradedState, Block.UPDATE_ALL)) {
                         factory.upgrading = false;
-                        return ItemInteractionResult.FAIL;
+                        return InteractionResult.FAIL;
                     }
                     level.setBlockEntity(prepared);
                     if (!player.getAbilities().instabuild) stack.shrink(1);
-                    return ItemInteractionResult.sidedSuccess(level.isClientSide);
+                    return InteractionResult.sidedSuccess(level.isClientSide);
                 }
             }
         }
-        return super.useItemOn(stack, state, level, pos, player, hand, hit);
+        return super.use(state, level, pos, player, hand, hit);
     }
 
     @Override

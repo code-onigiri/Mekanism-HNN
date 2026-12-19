@@ -1,4 +1,4 @@
-def artDir = layout.buildDirectory.dir('generated/art')
+def artDir = layout.buildDirectory.dir('generated/forgeArt')
 
 tasks.register('generateFactoryArt') {
     inputs.property('tiers', project.ext.factoryTiers)
@@ -52,7 +52,7 @@ tasks.register('generateFactoryArt') {
                     if (lights.containsKey(tier)) lamp.textures = [led:"mekanism_hnn:block/lamp_${tier}"]
                     def base = [parent:"${chassis}/base"]
                     if (running) base.textures = [front:"${particle}_active"]
-                    json("${assets}/models/block/${id}_${state}", [loader:'neoforge:composite',parent:'block/block',
+                    json("${assets}/models/block/${id}_${state}", [loader:'forge:composite',parent:'block/block',
                         textures:[particle:particle], children:[base:base,front_led:lamp,
                         display:[parent:"mekanism_hnn:block/${kind}_display", textures:[glass:"mekanism_hnn:block/${kind}_${state}"]]]])
                 }
@@ -68,9 +68,11 @@ tasks.register('generateFactoryArt') {
                 }
                 json("${assets}/blockstates/${id}", [variants:variants])
                 json("${assets}/models/item/${id}", [parent:"mekanism_hnn:block/${id}_idle"])
-                json("data/mekanism_hnn/loot_table/blocks/${id}", ['neoforge:conditions':[[type:'neoforge:item_exists',item:name]],
+                // Forge 1.20.1 does not evaluate loading conditions on loot tables.
+                json("data/mekanism_hnn/tags/items/drops/${id}", [values:[[id:name,required:false]]])
+                json("data/mekanism_hnn/loot_tables/blocks/${id}", [
                     type:'minecraft:block',pools:[[rolls:1,conditions:[[condition:'minecraft:survives_explosion']],
-                    entries:[[type:'minecraft:item',name:name]]]]])
+                    entries:[[type:'minecraft:tag',name:"mekanism_hnn:drops/${id}",expand:false]]]]])
             }
         }
     }

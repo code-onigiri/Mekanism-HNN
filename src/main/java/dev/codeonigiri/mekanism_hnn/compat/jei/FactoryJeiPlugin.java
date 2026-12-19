@@ -12,7 +12,7 @@ import net.minecraft.resources.ResourceLocation;
 
 @JeiPlugin
 public final class FactoryJeiPlugin implements IModPlugin {
-    private static final ResourceLocation UID = ResourceLocation.fromNamespaceAndPath(MekanismHnn.MOD_ID, "jei");
+    private static final ResourceLocation UID = new ResourceLocation(MekanismHnn.MOD_ID, "jei");
 
     @Override
     public ResourceLocation getPluginUid() {

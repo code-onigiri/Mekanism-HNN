@@ -18,11 +18,11 @@ import snownee.jade.api.config.IPluginConfig;
 
 @WailaPlugin(MekanismHnn.MOD_ID)
 public final class FactoryJadePlugin implements IWailaPlugin, IBlockComponentProvider, IServerDataProvider<BlockAccessor> {
-    private static final ResourceLocation UID = ResourceLocation.fromNamespaceAndPath(MekanismHnn.MOD_ID, "factory");
+    private static final ResourceLocation UID = new ResourceLocation(MekanismHnn.MOD_ID, "factory");
 
     @Override
     public void register(IWailaCommonRegistration registration) {
-        registration.registerBlockDataProvider(this, FactoryBlock.class);
+        registration.registerBlockDataProvider(this, FactoryBlockEntity.class);
     }
 
     @Override

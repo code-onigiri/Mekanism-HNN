@@ -1,0 +1,1 @@
+{"type":"minecraft:crafting_shaped","pattern":["ABA","CDC","ABA"],"key":{"A":{"item":"mekanism:alloy_infused"},"B":{"item":"mekanism:basic_control_circuit"},"C":{"item":"mekanism:steel_casing"},"D":{"type":"forge:nbt","item":"hostilenetworks:loot_fabricator"}},"result":{"item":"mekanism_hnn:loot_factory_normal","count":1}}

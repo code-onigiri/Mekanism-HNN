@@ -7,7 +7,7 @@ import java.util.stream.Collectors;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.fml.ModList;
+import net.minecraftforge.fml.ModList;
 
 /** Resolves native tier installers without linking to optional add-on classes. */
 public final class AddonTierSupport {
@@ -28,7 +28,7 @@ public final class AddonTierSupport {
             default -> null;
         };
         return mod != null && (mod.equals("mekanism") || ModList.get().isLoaded(mod))
-                && stack.is(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath(mod, id + "_tier_installer")));
+                && stack.is(BuiltInRegistries.ITEM.get(new ResourceLocation(mod, id + "_tier_installer")));
     }
 
     public static FactoryTierDefinition upgradeTarget(FactoryTierDefinition current, ItemStack installer) {

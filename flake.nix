@@ -1,5 +1,5 @@
 {
-  description = "Mekanism Neural Factories development environment (NeoForge 1.21.1)";
+  description = "Mekanism Neural Factories development environment (Forge 1.20.1)";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -18,10 +18,11 @@
           ];
         in {
           default = pkgs.mkShell {
-            packages = with pkgs; [ jdk21 gradle git xdotool xvfb-run ] ++ graphicsLibs;
-            JAVA_HOME = "${pkgs.jdk21}";
+            packages = with pkgs; [ jdk17 gradle git xdotool xvfb-run ] ++ graphicsLibs;
+            JAVA_HOME = "${pkgs.jdk17}";
             shellHook = ''
-              export GRADLE_USER_HOME="$PWD/.gradle-user-home"
+              export PATH="$JAVA_HOME/bin:$PATH"
+              export GRADLE_USER_HOME="''${GRADLE_USER_HOME:-$HOME/.gradle}"
               export TMPDIR="$GRADLE_USER_HOME/tmp"
               mkdir -p "$TMPDIR"
               export LD_LIBRARY_PATH="/run/opengl-driver/lib:${pkgs.lib.makeLibraryPath graphicsLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

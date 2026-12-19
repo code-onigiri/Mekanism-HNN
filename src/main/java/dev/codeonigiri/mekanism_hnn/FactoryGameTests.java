@@ -13,7 +13,6 @@ import mekanism.common.tile.interfaces.IRedstoneControl.RedstoneControl;
 import mekanism.common.registries.MekanismItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -22,29 +21,32 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.crafting.ShapedRecipe;
-import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.BlockHitResult;
-import net.neoforged.fml.ModList;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 @GameTestHolder(MekanismHnn.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class FactoryGameTests {
     private static FactoryBlockEntity place(GameTestHelper test, boolean simulation, String tier, BlockPos pos) {
         test.setBlock(pos, (simulation ? MekanismHnn.SIMULATION : MekanismHnn.LOOT).get(tier).block().get());
-        return (FactoryBlockEntity) test.getBlockEntity(pos);
+        FactoryBlockEntity factory = (FactoryBlockEntity) test.getBlockEntity(pos);
+        // HNN 5.x self-aware accuracy is 99.5%; keep accounting tests reproducible.
+        if (simulation) factory.predictionRandom.setSeed(0);
+        return factory;
     }
 
     private static DataModel model(String id) {
-        return DataModelRegistry.INSTANCE.getValue(ResourceLocation.fromNamespaceAndPath("hostilenetworks", id));
+        return DataModelRegistry.INSTANCE.getValue(new ResourceLocation("hostilenetworks", id));
     }
 
     private static ItemStack trained(DataModel model) {
-        ItemStack stack = new ItemStack(Hostile.Items.DATA_MODEL.value());
+        ItemStack stack = new ItemStack(Hostile.Items.DATA_MODEL.get());
         DataModelItem.setStoredModel(stack, model);
         DataModelItem.setData(stack, 1254);
         return stack;
@@ -62,12 +64,11 @@ public final class FactoryGameTests {
         var fab = place(test, false, "basic", new BlockPos(1, 0, 0));
         var models = List.of(model("blaze"), model("enderman"), model("creeper"));
         var drops = List.of(Items.BLAZE_ROD, Items.ENDER_PEARL, Items.GUNPOWDER);
-        var level = test.getLevel();
-        var input = level.getCapability(Capabilities.ItemHandler.BLOCK, sim.getBlockPos(), Direction.UP);
-        var generic = level.getCapability(Capabilities.ItemHandler.BLOCK, sim.getBlockPos(), Direction.DOWN);
+        var input = sim.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP).orElseThrow(AssertionError::new);
+        var generic = sim.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.DOWN).orElseThrow(AssertionError::new);
         for (var factory : List.of(sim, fab)) {
             for (Direction side : Direction.values()) {
-                var power = level.getCapability(Capabilities.EnergyStorage.BLOCK, factory.getBlockPos(), side);
+                var power = factory.getCapability(ForgeCapabilities.ENERGY, side).orElseThrow(AssertionError::new);
                 test.assertTrue(power != null && power.receiveEnergy(1, true) == 1 && !power.canExtract(),
                         "Expected FE input only on " + side);
             }
@@ -79,11 +80,11 @@ public final class FactoryGameTests {
             sim.inventory().setStackInSlot(i * 4, trained(models.get(i)));
             test.assertTrue(fab.select(i, models.get(i).getPredictionDrop(), 0), "Invalid drop configuration");
         }
-        test.assertTrue(input.insertItem(0, new ItemStack(Hostile.Items.PREDICTION_MATRIX.value(), 3), false).isEmpty(), "Shared input rejected");
+        test.assertTrue(input.insertItem(0, new ItemStack(Hostile.Items.PREDICTION_MATRIX.get(), 3), false).isEmpty(), "Shared input rejected");
         fab.inventory().setStackInSlot(9, new ItemStack(Items.GUNPOWDER, 64));
-        tick(sim, 241 + 3 * 11); // One item type per native ejector interval.
+        tick(sim, 301 + 3 * 11); // One item type per native ejector interval.
         tick(fab, 61);
-        test.assertTrue(sim.energy().getEnergyStored() == 1_000_000 - 239 * (256 + 512 + 128), "Per-lane HNN FE mismatch");
+        test.assertTrue(sim.energy().getEnergyStored() == 1_000_000 - 299 * (256 + 512 + 128), "Per-lane HNN FE mismatch");
         for (int i = 0; i < 3; i++) {
             test.assertTrue(sim.inventory().getStackInSlot(4 * i + 3).isEmpty(), "Ejected prediction duplicated");
             test.assertTrue(ItemStack.matches(generic.extractItem(i, 64, false), models.get(i).baseDrop()), "Generic output mixed");
@@ -94,7 +95,7 @@ public final class FactoryGameTests {
         tick(fab, 61);
         for (int i = 0; i < 3; i++) {
             ItemStack output = fab.inventory().getStackInSlot(4 * i + 1);
-            test.assertTrue(output.is(drops.get(i)) && ItemStack.matches(output, models.get(i).fabDrops().getFirst()), "Wrong drop or count on " + i);
+            test.assertTrue(output.is(drops.get(i)) && ItemStack.matches(output, models.get(i).fabDrops().get(0)), "Wrong drop or count on " + i);
         }
         test.succeed();
     }
@@ -107,7 +108,7 @@ public final class FactoryGameTests {
         var modelStack = trained(creeper);
         sim.inventory().setStackInSlot(0, modelStack);
         sim.inventory().setStackInSlot(8, trained(creeper));
-        sim.inventory().setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.value(), 7));
+        sim.inventory().setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.get(), 7));
         tick(sim, 1);
         test.assertTrue(sim.inventory().getStackInSlot(0) == modelStack && sim.inventory().getStackInSlot(1).getCount() == 4
                 && sim.inventory().getStackInSlot(5).isEmpty() && sim.inventory().getStackInSlot(9).getCount() == 3,
@@ -122,10 +123,9 @@ public final class FactoryGameTests {
         tick(fab, 1);
         test.assertTrue(fab.locked(0) && !fab.locked(2) && fab.inventory().getStackInSlot(0).getCount() == 7,
                 "Disabled sorting shared a prediction");
-        var regs = test.getLevel().registryAccess();
-        var saved = fab.saveWithoutMetadata(regs);
+        var saved = fab.saveWithoutMetadata();
         fab.toggleSorting();
-        fab.loadWithComponents(saved, regs);
+        fab.load(saved);
         test.assertFalse(fab.sorting(), "Sorting toggle not saved");
         fab.toggleSorting();
         tick(fab, 1);
@@ -138,7 +138,7 @@ public final class FactoryGameTests {
     @GameTest(template = "empty")
     public static void chooseDropBeforeProcessing(GameTestHelper test) {
         var fab = place(test, false, "basic", BlockPos.ZERO);
-        var player = test.makeMockPlayer(GameType.SURVIVAL);
+        var player = test.makeMockSurvivalPlayer();
         player.setPos(fab.getBlockPos().getCenter());
         var menu = new FactoryMenu(1, player.getInventory(), fab);
         var creeper = model("creeper");
@@ -186,37 +186,37 @@ public final class FactoryGameTests {
         var sim = place(test, true, "normal", BlockPos.ZERO);
         var inv = sim.inventory();
         inv.setStackInSlot(0, trained(model("creeper")));
-        inv.setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.value()));
-        var regs = test.getLevel().registryAccess();
-        var saved = sim.saveWithoutMetadata(regs);
-        var legacy = new net.neoforged.neoforge.items.ItemStackHandler(7);
+        inv.setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.get()));
+        var saved = sim.saveWithoutMetadata();
+        var legacy = new net.minecraftforge.items.ItemStackHandler(7);
         legacy.setStackInSlot(0, inv.getStackInSlot(0));
         legacy.setStackInSlot(1, inv.getStackInSlot(1));
         legacy.setStackInSlot(4, new ItemStack(MekanismItems.SPEED_UPGRADE.get(), 2));
         legacy.setStackInSlot(5, new ItemStack(MekanismItems.ENERGY_UPGRADE.get(), 3));
-        saved.put("inventory", legacy.serializeNBT(regs));
+        saved.put("inventory", legacy.serializeNBT());
         saved.putIntArray("sides", new int[]{0, 2, 4, 1, 1, 3});
         saved.putBoolean("eject", true);
         saved.putInt("factoryRedstone", 2);
-        sim.loadWithComponents(saved, regs);
+        sim.load(saved);
         sim.energy().receiveEnergy(500_000, false);
         sim.getConfig().getConfig(TransmissionType.ENERGY).setDataType(DataType.INPUT, RelativeSide.RIGHT);
         tick(sim, 60);
         test.assertTrue(sim.progress(0) > 25 && inv.extractItem(0, 1, false).isEmpty(), "Speed upgrade or model lock failed");
         var pos = sim.getBlockPos();
-        var installer = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse("mekanism:basic_tier_installer")));
-        var result = ((FactoryBlock) sim.getBlockState().getBlock()).useItemOn(installer, sim.getBlockState(), test.getLevel(), pos,
-                test.makeMockPlayer(GameType.SURVIVAL), InteractionHand.MAIN_HAND, new BlockHitResult(pos.getCenter(), Direction.UP, pos, false));
+        var installer = new ItemStack(BuiltInRegistries.ITEM.get(new ResourceLocation("mekanism", "basic_tier_installer")));
+        var player = test.makeMockSurvivalPlayer();
+        player.setItemInHand(InteractionHand.MAIN_HAND, installer);
+        var result = sim.getBlockState().use(test.getLevel(), player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(pos.getCenter(), Direction.UP, pos, false));
         var upgraded = (FactoryBlockEntity) test.getBlockEntity(BlockPos.ZERO);
         test.assertTrue(result.consumesAction() && installer.isEmpty() && upgraded.tier().processes() == 3, "Native installer failed");
         test.assertTrue(upgraded.energy().getEnergyStored() == sim.energy().getEnergyStored() && upgraded.energy().getEnergyStored() > 50_000, "FE lost");
         var items = upgraded.getConfig().getConfig(TransmissionType.ITEM);
         test.assertTrue(upgraded.progress(0) == sim.progress(0) && items.isEjecting()
                 && items.getDataType(RelativeSide.RIGHT) == DataType.INPUT, "Settings or progress lost");
-        var level = test.getLevel();
         test.assertTrue(upgraded.getControlType() == RedstoneControl.LOW
-                && level.getCapability(Capabilities.ItemHandler.BLOCK, pos, Direction.WEST) != null
-                && level.getCapability(Capabilities.EnergyStorage.BLOCK, pos, Direction.WEST) != null,
+                && upgraded.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.WEST).isPresent()
+                && upgraded.getCapability(ForgeCapabilities.ENERGY, Direction.WEST).isPresent(),
                 "Legacy control mode or independent west-side item/energy configuration lost");
         test.assertTrue(upgraded.getComponent().getUpgrades(Upgrade.SPEED) == 2
                 && upgraded.getComponent().getUpgrades(Upgrade.ENERGY) == 3, "Legacy upgrades lost on tier change");
@@ -233,7 +233,7 @@ public final class FactoryGameTests {
         ItemStack stack = trained(model("creeper"));
         DataModelItem.setData(stack, 0);
         sim.inventory().setStackInSlot(0, stack);
-        sim.inventory().setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.value()));
+        sim.inventory().setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.get()));
         tick(sim, 1);
         test.assertTrue(sim.status(0) == 7 && !sim.locked(0), "Untrained model consumed resources");
         DataModelItem.setData(stack, 6);
@@ -255,16 +255,15 @@ public final class FactoryGameTests {
         var sim = place(test, true, "normal", BlockPos.ZERO);
         sim.inventory().setStackInSlot(0, trained(model("blaze")));
         test.assertFalse(sim.inventory().isItemValid(1, new ItemStack(Items.DIRT)), "Accepted wrong catalyst");
-        sim.inventory().setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.value()));
+        sim.inventory().setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.get()));
         sim.energy().receiveEnergy(250_000, false);
-        tick(sim, 240);
+        tick(sim, 300);
         sim.inventory().setStackInSlot(3, new ItemStack(Items.STONE, 64));
         tick(sim, 2);
-        var regs = test.getLevel().registryAccess();
-        var saved = sim.saveWithoutMetadata(regs);
+        var saved = sim.saveWithoutMetadata();
         test.assertTrue(saved.getList("lanes", 10).getCompound(0).getInt("roll") == 1 && sim.locked(0), "Roll not retained");
         var restored = place(test, true, "normal", new BlockPos(1, 0, 0));
-        restored.loadWithComponents(saved, regs);
+        restored.load(saved);
         restored.inventory().setStackInSlot(3, ItemStack.EMPTY);
         tick(restored, 2);
         test.assertTrue(restored.energy().getEnergyStored() == sim.energy().getEnergyStored()
@@ -294,11 +293,12 @@ public final class FactoryGameTests {
                 }
             }
             int before = sim.energy().getEnergyStored();
-            sim.inventory().setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.value(), count));
-            tick(sim, 241);
+            sim.predictionRandom.setSeed(0);
+            sim.inventory().setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.get(), count));
+            tick(sim, 301);
             var predictions = sim.inventory().extractItem(3, 64, false);
             test.assertTrue(predictions.getCount() == count && sim.inventory().extractItem(2, 64, false).getCount() == count
-                    && before - sim.energy().getEnergyStored() == 128 * 239 * count, "Simulation batch mismatch " + count);
+                    && before - sim.energy().getEnergyStored() == 128 * 299 * count, "Simulation batch mismatch " + count);
             fab.inventory().setStackInSlot(0, predictions);
             before = fab.energy().getEnergyStored();
             tick(fab, 61);
@@ -320,12 +320,15 @@ public final class FactoryGameTests {
         if (FactoryTiers.RECOVERY) expected = 18;
         test.assertTrue(MekanismHnn.SIMULATION.size() == expected && MekanismHnn.LOOT.size() == expected, "Incorrect enabled tiers");
         for (String kind : List.of("simulation", "loot")) {
-            var id = ResourceLocation.fromNamespaceAndPath(MekanismHnn.MOD_ID, kind + "_factory_normal");
-            var recipe = (ShapedRecipe) test.getLevel().getRecipeManager().byKey(id).orElseThrow().value();
+            var id = new ResourceLocation(MekanismHnn.MOD_ID, kind + "_factory_normal");
+            var recipe = (ShapedRecipe) test.getLevel().getRecipeManager().byKey(id).orElseThrow();
             var items = recipe.getIngredients().stream().map(ingredient -> ingredient.getItems()[0].copy()).toList();
-            test.assertTrue(recipe.matches(CraftingInput.of(3, 3, items), test.getLevel()), "Empty host rejected");
-            items.get(4).set(DataComponents.CUSTOM_NAME, Component.literal("modified"));
-            test.assertFalse(recipe.matches(CraftingInput.of(3, 3, items), test.getLevel()), "Modified host lost its components");
+            var player = test.makeMockSurvivalPlayer();
+            var container = new TransientCraftingContainer(new CraftingMenu(0, player.getInventory()), 3, 3);
+            for (int i = 0; i < items.size(); i++) container.setItem(i, items.get(i));
+            test.assertTrue(recipe.matches(container, test.getLevel()), "Empty host rejected");
+            container.getItem(4).setHoverName(Component.literal("modified"));
+            test.assertFalse(recipe.matches(container, test.getLevel()), "Modified host lost its components");
         }
         test.succeed();
     }

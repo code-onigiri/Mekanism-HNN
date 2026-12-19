@@ -3,7 +3,7 @@ package dev.codeonigiri.mekanism_hnn;
 import dev.codeonigiri.mek_tier_lib.api.FactoryTierDefinition;
 import java.util.ArrayList;
 import java.util.List;
-import net.neoforged.fml.ModList;
+import net.minecraftforge.fml.ModList;
 
 /** Tier data shared by both factory families and datagen. */
 public final class FactoryTiers {

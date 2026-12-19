@@ -6,21 +6,22 @@ import net.minecraft.core.registries.Registries;
 import mekanism.common.registration.impl.ContainerTypeDeferredRegister;
 import mekanism.common.registration.impl.ContainerTypeRegistryObject;
 import mekanism.common.registration.impl.TileEntityTypeRegistryObject;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.network.chat.Component;
 
 @Mod(MekanismHnn.MOD_ID)
 public final class MekanismHnn {
     public static final String MOD_ID = "mekanism_hnn";
-    public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
-    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
+    public static final DeferredRegister<net.minecraft.world.level.block.Block> BLOCKS =
+            DeferredRegister.create(ForgeRegistries.BLOCKS, MOD_ID);
+    public static final DeferredRegister<net.minecraft.world.item.Item> ITEMS =
+            DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID);
     public static final DeferredRegister<net.minecraft.world.level.block.entity.BlockEntityType<?>> BLOCK_ENTITIES =
-            DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, MOD_ID);
+            DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, MOD_ID);
     public static final ContainerTypeDeferredRegister MENUS = new ContainerTypeDeferredRegister(MOD_ID);
     public static final ContainerTypeRegistryObject<FactoryMenu> FACTORY_MENU =
             MENUS.register("factory", FactoryBlockEntity.class, FactoryMenu::new);
@@ -37,10 +38,11 @@ public final class MekanismHnn {
 
     private static TileEntityTypeRegistryObject<FactoryBlockEntity> tileType(String id, boolean simulation) {
         var machine = (simulation ? SIMULATION : LOOT).get(id);
-        return new TileEntityTypeRegistryObject<>(machine.blockEntityType().getKey());
+        return new TileEntityTypeRegistryObject<>(machine.blockEntityType());
     }
 
-    public MekanismHnn(IEventBus modEventBus) {
+    public MekanismHnn() {
+        IEventBus modEventBus = net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext.get().getModEventBus();
         BLOCKS.register(modEventBus);
         ITEMS.register(modEventBus);
         BLOCK_ENTITIES.register(modEventBus);
@@ -56,19 +58,5 @@ public final class MekanismHnn {
                     }
                 }).build());
         tabs.register(modEventBus);
-        modEventBus.addListener(RegisterCapabilitiesEvent.class, MekanismHnn::registerCapabilities);
-    }
-
-    private static void registerCapabilities(RegisterCapabilitiesEvent event) {
-        SIMULATION.values().forEach(machine -> registerCapabilities(event, machine));
-        LOOT.values().forEach(machine -> registerCapabilities(event, machine));
-    }
-
-    private static void registerCapabilities(RegisterCapabilitiesEvent event,
-            FactoryRegistrations.TierMachine<FactoryBlock, FactoryBlockEntity> machine) {
-        event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, machine.blockEntityType().get(),
-                (be, side) -> be.ports.energy(side));
-        event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, machine.blockEntityType().get(),
-                (be, side) -> be.ports.items(side));
     }
 }

@@ -1,15 +1,8 @@
 pluginManagement {
     repositories {
+        maven { url = 'https://maven.minecraftforge.net/' }
         gradlePluginPortal()
-        maven { url = 'https://maven.neoforged.net/releases' }
+        mavenCentral()
     }
 }
-
 rootProject.name = 'mekanism-hnn'
-def lib = file(providers.gradleProperty('mekTierDir').getOrElse('../mek-tier-lib'))
-if (!lib.isDirectory()) throw new GradleException("Check out mek-tier-lib at ${lib}")
-includeBuild(lib) {
-    dependencySubstitution {
-        substitute module('dev.codeonigiri.mek_tier_lib:mek-tier-lib') using project(':')
-    }
-}

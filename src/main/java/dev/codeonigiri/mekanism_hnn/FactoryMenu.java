@@ -10,7 +10,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.items.SlotItemHandler;
+import net.minecraftforge.items.SlotItemHandler;
 
 public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity> {
     public static final int CONFIGURE = 0, CLEAR = 9, SORT = 18, CANCEL = 19, SCROLL = 20, CHOOSE = 40;
@@ -50,10 +50,10 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
                     @Override public boolean isActive() { return lane >= firstLane && lane < firstLane + columns; }
                     @Override public void setChanged() { tile.inventoryChanged(getSlotIndex()); }
                     @Override public boolean mayPickup(Player player) {
-                        return isActive() && !(simulation && index % 4 == 0 && locked(lane)) && super.mayPickup(player);
+                        return isActive() && !(simulation && getSlotIndex() % 4 == 0 && locked(lane)) && super.mayPickup(player);
                     }
                     @Override public boolean mayPlace(ItemStack stack) {
-                        return isActive() && index % 4 < (simulation ? 2 : 1) && super.mayPlace(stack);
+                        return isActive() && getSlotIndex() % 4 < (simulation ? 2 : 1) && super.mayPlace(stack);
                     }
                 });
             }
@@ -193,6 +193,8 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
     }
 
     @Override public boolean stillValid(Player player) {
-        return super.stillValid(player) && player.canInteractWithBlock(tile.getBlockPos(), 4) && canPlayerAccess(player);
+        return super.stillValid(player) && player.distanceToSqr(tile.getBlockPos().getX() + 0.5,
+                tile.getBlockPos().getY() + 0.5, tile.getBlockPos().getZ() + 0.5) <= 64
+                && mekanism.common.util.SecurityUtils.get().canAccess(player, tile);
     }
 }
