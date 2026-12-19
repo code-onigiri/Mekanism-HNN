@@ -1,3 +1,5 @@
+<img src="src/main/resources/mekanism-hnn.png" width="112" alt="Mekanism-HNN" align="right">
+
 # Mekanism-HNN
 
 Hostile Neural Networks（HNN）のシミュレーションとルート製造を、Mekanismの工場のように並列化するMinecraft Modです。1台で複数のモブを処理でき、面設定や自動分配で搬入・搬出を管理できます。
@@ -8,8 +10,8 @@ Minecraftのバージョンに合わせて、**本体とMEK Tier Libraryの両�
 
 | Minecraft | ローダー / Java | 本体 | MEK Tier Library | ソース |
 |---|---|---|---|---|
-| 1.20.1 | Forge 47 / Java 17 | [0.1.3](https://github.com/code-onigiri/mekanism-hnn/releases/tag/v0.1.3-forge-1.20.1) | [Forge版](https://github.com/code-onigiri/mek-tier-lib/releases/tag/v0.1.0-forge-1.20.1) | [1.20.1](https://github.com/code-onigiri/mekanism-hnn/tree/1.20.1) |
-| 1.21.1 | NeoForge 21.1 / Java 21 | [0.1.1](https://github.com/code-onigiri/mekanism-hnn/releases/tag/v0.1.1-neoforge-1.21.1) | [NeoForge版](https://github.com/code-onigiri/mek-tier-lib/releases/tag/v0.1.0) | [main](https://github.com/code-onigiri/mekanism-hnn/tree/main) |
+| 1.20.1 | Forge 47 / Java 17 | [0.1.4](https://github.com/code-onigiri/Mekanism-HNN/releases/tag/v0.1.4-forge-1.20.1) | [Forge版](https://github.com/code-onigiri/mek-tier-lib/releases/tag/v0.1.0-forge-1.20.1) | [1.20.1](https://github.com/code-onigiri/mekanism-hnn/tree/1.20.1) |
+| 1.21.1 | NeoForge 21.1 / Java 21 | [0.1.2](https://github.com/code-onigiri/Mekanism-HNN/releases/tag/v0.1.2-neoforge-1.21.1) | [NeoForge版](https://github.com/code-onigiri/mek-tier-lib/releases/tag/v0.1.0) | [main](https://github.com/code-onigiri/mekanism-hnn/tree/main) |
 
 本体とライブラリに加えて、[Mekanism](https://www.curseforge.com/minecraft/mc-mods/mekanism)、[Hostile Neural Networks](https://www.curseforge.com/minecraft/mc-mods/hostile-neural-networks)、[Placebo](https://www.curseforge.com/minecraft/mc-mods/placebo) が必要です。動作確認に使用したバージョンは以下のとおりです。
 
