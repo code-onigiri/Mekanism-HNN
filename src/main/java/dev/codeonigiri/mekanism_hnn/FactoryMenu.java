@@ -14,6 +14,7 @@ import net.minecraftforge.items.SlotItemHandler;
 
 public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity> {
     public static final int CONFIGURE = 0, CLEAR = 9, SORT = 18, CANCEL = 19, SCROLL = 20, CHOOSE = 40;
+    public static final int RESET = CHOOSE - 1;
     private static final int HEADER = 5;
     public int lanes, width, columns, inventoryY;
     public boolean simulation;
@@ -129,9 +130,9 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
     @Override public boolean clickMenuButton(Player player, int button) {
         if (!stillValid(player)) return false;
         if (editingLane() >= 0) {
-            if (button != CANCEL && (button < CHOOSE || !tile.select(editingLane(), pending(), button - CHOOSE))) return false;
+            if (button != CANCEL && (button < RESET || !tile.select(editingLane(), pending(), button - CHOOSE))) return false;
             endSelection();
-        } else if (button >= CHOOSE || button == CANCEL) return false;
+        } else if (button >= RESET || button == CANCEL) return false;
         else if (button >= SCROLL) return scrollTo(button - SCROLL);
         else if (button == SORT) tile.toggleSorting();
         else if (button >= CONFIGURE) {

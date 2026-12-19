@@ -13,6 +13,7 @@ import net.minecraft.world.inventory.Slot;
 import mekanism.client.gui.GuiConfigurableTile;
 import mekanism.client.gui.element.GuiInsetElement;
 import mekanism.client.gui.element.window.GuiWindow;
+import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.scroll.GuiScrollBar;
 import mekanism.common.inventory.container.SelectedWindowData.WindowType;
 import mekanism.client.SpecialColors;
@@ -173,8 +174,10 @@ public final class FactoryClient {
             private final Component title = text("choose", menu.editingLane() + 1);
 
             DropWindow(List<ItemStack> drops, int rows) {
-                super(FactoryScreen.this, (imageWidth - 138) / 2, 40, 138, 26 + 18 * Math.min(rows, 4), WindowType.UNSPECIFIED);
+                super(FactoryScreen.this, (imageWidth - 138) / 2, 40, 138, 46 + 18 * Math.min(rows, 4), WindowType.UNSPECIFIED);
                 interactionStrategy = InteractionStrategy.NONE;
+                addChild(new MekanismButton(gui(), relativeX + 7, relativeY + height - 23, width - 14, 16,
+                        text("none"), () -> send(FactoryMenu.RESET), null));
                 scroll = rows > 4 ? addChild(new GuiScrollBar(gui(), relativeX + 118, relativeY + 19, 72, () -> rows, () -> 4)) : null;
                 int left = relativeX + (scroll != null ? 7 : (width - 18 * Math.min(6, drops.size())) / 2);
                 for (int i = 0; i < Math.min(24, drops.size()); i++) {
