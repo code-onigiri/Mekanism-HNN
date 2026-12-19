@@ -18,11 +18,10 @@
 - Authors: codeonigiri（Mod内表記。プロジェクト所有者には自分のCurseForgeアカウントを使用）
 - Source: https://github.com/code-onigiri/Mekanism-HNN
 - Issues: https://github.com/code-onigiri/Mekanism-HNN/issues
-- アイコンはMinecraft 1.21.1で稼働中のシミュレーションチャンバーを撮影し、正方形に切り抜いて縮小したものです。ギャラリーも実際のゲーム画面です。実装・紹介文・撮影操作にAI支援を利用しています。
 
 ## 2. ファイルを2件登録
 
-同じプロジェクト内の別ファイルとして登録し、ローダーとMinecraftバージョンを混ぜないこと。どちらもGitHubではプレリリース扱いのため、Release TypeはBetaを推奨。
+同じプロジェクトに以下の2つのJarを別ファイルとして登録します。
 
 | Display Name | Game Version | Loader | Java | File | Changelog |
 |---|---|---|---|---|---|
@@ -32,10 +31,8 @@
 ## 3. Relations（ファイル別）
 
 - Required Dependency: [Mekanism](https://www.curseforge.com/minecraft/mc-mods/mekanism)、[Hostile Neural Networks](https://www.curseforge.com/minecraft/mc-mods/hostile-neural-networks)、[Placebo](https://www.curseforge.com/minecraft/mc-mods/placebo)、MEK Tier Library。
-- **MEK Tier Libraryは別Jarです。** CurseForgeに同名の自作プロジェクトが未登録なら、[ライブラリ](https://github.com/code-onigiri/mek-tier-lib/releases)の両ローダー版を先に公開し、必須依存に指定してください。類似名の別Modは選ばないでください。
 - Optional Dependency: Mekanism Extras、Evolved Mekanism、Evolved Mekanism Extras、Just Enough Items (JEI)、Jade。
 - Forge 1.20.1のみ任意: Astral Mekanism & Energistics。NeoForge側には指定しないでください。
-- 公開前にCurseForgeアプリの新規プロファイルで、各版の必須依存が揃うことを確認してください。
 
 ## 4. Gallery（画像と英語キャプション）
 
@@ -44,4 +41,3 @@
 - [02-bulk.png](02-bulk.png) — Pick a drop once for every compatible lane, or clear the selection. (NeoForge 1.21.1)
 - [03-output.png](03-output.png) — The same gunpowder recipe applied to the last nine lanes after scrolling. (NeoForge 1.21.1)
 
-[登録ガイド](https://support.curseforge.com/en/support/solutions/articles/9000199552) · [審査ポリシー](https://support.curseforge.com/support/solutions/articles/9000197279-project-moderation-policies)
