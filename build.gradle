@@ -93,8 +93,8 @@ tasks.register('factoryLanguages') {
                 def prefix = japanese ? ja[i] : tier.split('_').collect { it.capitalize() }.join(' ') + ' '
                 if (tier == 'normal') prefix = ''
                 ['block', 'container'].each { key ->
-                    lang["${key}.${mod_id}.simulation_factory_${tier}"] = prefix + (japanese ? 'シミュレーション工場' : 'Simulation Factory')
-                    lang["${key}.${mod_id}.loot_factory_${tier}"] = prefix + (japanese ? '戦利品製造工場' : 'Loot Fabrication Factory')
+                    lang["${key}.${mod_id}.simulation_factory_${tier}"] = prefix + (japanese ? 'シミュレーションチャンバー' : 'Simulation Chamber')
+                    lang["${key}.${mod_id}.loot_factory_${tier}"] = prefix + (japanese ? 'ルートファブリケータ' : 'Loot Fabricator')
                 }
             }
             def target = languages.get().file("assets/${mod_id}/lang/${locale}.json").asFile

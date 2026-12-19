@@ -1,6 +1,7 @@
 package dev.codeonigiri.mekanism_hnn;
 
 import dev.shadowsoffire.hostilenetworks.Hostile;
+import dev.shadowsoffire.hostilenetworks.HostileConfig;
 import dev.shadowsoffire.hostilenetworks.data.DataModel;
 import dev.shadowsoffire.hostilenetworks.data.DataModelRegistry;
 import dev.shadowsoffire.hostilenetworks.item.DataModelItem;
@@ -280,6 +281,104 @@ public final class FactoryGameTests {
         test.assertTrue(restored.energy().getEnergyStored() == sim.energy().getEnergyStored()
                 && restored.inventory().getStackInSlot(3).getCount() == 1
                 && DataModelItem.getIters(restored.inventory().getStackInSlot(0)) == 1, "Paid job was lost or repeated");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void sharedModelAndLargeBuffer(GameTestHelper test) {
+        int previous = HostileConfig.simPowerCap;
+        FactoryBlockEntity sim;
+        try {
+            HostileConfig.simPowerCap = 1_500_000_000;
+            sim = place(test, true, "basic", BlockPos.ZERO);
+        } finally {
+            HostileConfig.simPowerCap = previous;
+        }
+        var regs = test.getLevel().registryAccess();
+        var legacy = sim.saveWithoutMetadata(regs);
+        legacy.putInt("energy", 1_999_872);
+        sim.loadWithComponents(legacy, regs);
+        test.assertTrue(sim.storedFE() == 1_999_872, "Lost legacy FE");
+        var fe = sim.energy();
+        fe.receiveEnergy(Integer.MAX_VALUE, false);
+        fe.receiveEnergy(Integer.MAX_VALUE, false);
+        test.assertTrue(fe.receiveEnergy(Integer.MAX_VALUE, true) == 4_500_000_000L - sim.storedFE(), "Wrong simulated fill");
+        fe.receiveEnergy(Integer.MAX_VALUE, false);
+        test.assertTrue(fe.receiveEnergy(1, false) == 0, "Overfilled large buffer");
+        var player = test.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(sim.getBlockPos().getCenter());
+        var menu = new FactoryMenu(1, player.getInventory(), sim);
+        var inv = sim.inventory();
+        var source = trained(model("creeper"));
+        DataModelItem.setData(source, 6);
+        inv.setStackInSlot(0, source);
+        test.assertFalse(menu.clickMenuButton(player, FactoryMenu.CLEAR), "Shared an immature model");
+        DataModelItem.setData(source, 1254);
+        test.assertTrue(menu.clickMenuButton(player, FactoryMenu.CLEAR) && menu.modelSource(2) == 0, "Missing shared source");
+        sim.toggleTraining(2);
+        test.assertTrue(sim.sourceFor(2) == -1, "Shared into training");
+        sim.toggleTraining(2);
+        inv.setStackInSlot(1, new ItemStack(Hostile.Items.PREDICTION_MATRIX.value(), 3));
+        tick(sim, 5);
+        sim.loadWithComponents(sim.saveWithoutMetadata(regs), regs);
+        menu.clickMenuButton(player, FactoryMenu.CLEAR);
+        test.assertTrue(sim.sourceFor(0) == -1 && sim.sourceFor(1) == 0, "Changed source mid-job");
+        tick(sim, 236);
+        menu.broadcastChanges();
+        test.assertTrue(menu.capacity() == 4_500_000_000L && menu.energy() == menu.capacity() - 3 * 239 * 128,
+                "Truncated FE or incorrect shared charge");
+        test.assertTrue(DataModelItem.getIters(inv.getStackInSlot(0)) == 3 && inv.getStackInSlot(4).isEmpty()
+                && inv.getStackInSlot(8).isEmpty() && sim.sourceFor(1) == -1, "Model copied or not released");
+        sim.toggleSorting();
+        sim.toggleSharing(0);
+        inv.setStackInSlot(5, new ItemStack(Hostile.Items.PREDICTION_MATRIX.value()));
+        tick(sim, 1);
+        test.assertTrue(!sim.locked(0) && inv.extractItem(0, 1, false).isEmpty(), "Borrowed model extracted");
+        menu.removed(player);
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void bulkFabrication(GameTestHelper test) {
+        if (!ModList.get().isLoaded("emextras")) {
+            test.succeed();
+            return;
+        }
+        var player = test.makeMockPlayer(GameType.SURVIVAL);
+        var small = place(test, false, "cosmic", BlockPos.ZERO);
+        player.setPos(small.getBlockPos().getCenter());
+        var single = new FactoryMenu(1, player.getInventory(), small);
+        var prediction = model("creeper").getPredictionDrop();
+        small.inventory().setStackInSlot(0, prediction.copy());
+        single.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        test.assertFalse(single.clickMenuButton(player, FactoryMenu.BULK), "Bulk enabled at 15 lanes");
+        single.removed(player);
+
+        var fab = place(test, false, "cosmic_dense", new BlockPos(1, 0, 0));
+        var menu = new FactoryMenu(2, player.getInventory(), fab);
+        fab.inventory().setStackInSlot(0, prediction.copy());
+        fab.select(15, prediction, 0);
+        fab.select(2, model("blaze").getPredictionDrop(), 0);
+        fab.inventory().setStackInSlot(12, model("enderman").getPredictionDrop());
+        var other = fab.choice(2).copy();
+        menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        test.assertTrue(menu.clickMenuButton(player, FactoryMenu.BULK) && fab.editing(15)
+                && !fab.editing(2) && !fab.editing(3), "Wrong set of lanes paused");
+        menu.clickMenuButton(player, FactoryMenu.CANCEL);
+        test.assertTrue(!fab.editing(15) && fab.choice(1).isEmpty(), "Cancel changed settings or left a lane paused");
+        menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        menu.clickMenuButton(player, FactoryMenu.BULK);
+        menu.clickMenuButton(player, FactoryMenu.CHOOSE + 1);
+        for (int i : new int[]{0, 1, 15}) {
+            test.assertTrue(!fab.editing(i) && ItemStack.matches(fab.choice(i), model("creeper").fabDrops().get(1)),
+                    "Missed bulk choice on lane " + i);
+        }
+        test.assertTrue(ItemStack.matches(fab.choice(2), other) && fab.choice(3).isEmpty(), "Overwrote another model");
+        menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        menu.clickMenuButton(player, FactoryMenu.BULK);
+        menu.clickMenuButton(player, FactoryMenu.RESET);
+        test.assertTrue(fab.choice(15).isEmpty() && ItemStack.matches(fab.choice(2), other), "Bulk reset mismatch");
+        menu.removed(player);
         test.succeed();
     }
 

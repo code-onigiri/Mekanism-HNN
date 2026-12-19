@@ -20,6 +20,7 @@ import mekanism.client.render.MekanismRenderer;
 import mekanism.client.render.IFancyFontRenderer.TextAlignment;
 import mekanism.common.MekanismLang;
 import mekanism.common.util.text.BooleanStateDisplay.OnOff;
+import mekanism.common.util.text.TextUtils;
 import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.common.inventory.container.slot.IVirtualSlot;
 import mekanism.common.inventory.container.slot.SlotOverlay;
@@ -87,6 +88,10 @@ public final class FactoryClient {
                     : text("summary", running, menu.lanes - running, menu.used());
         }
 
+        private Component energyTooltip() {
+            return Component.literal(TextUtils.format(menu.energy()) + " / " + TextUtils.format(menu.capacity()) + " FE");
+        }
+
         @Override protected void addGuiElements() {
             super.addGuiElements();
             dragging = false;
@@ -100,10 +105,10 @@ public final class FactoryClient {
                 }
                 @Override public void onClick(double x, double y, int button) { send(FactoryMenu.SORT); }
             }).setTooltip(MekanismLang.AUTO_SORT);
-            addElement(new GuiEnergyTab(this, () -> List.of(summary(false), Component.literal(menu.energy() + " / " + menu.capacity() + " FE"))));
+            addElement(new GuiEnergyTab(this, () -> List.of(summary(false), energyTooltip())));
             addElement(new GuiVerticalPowerBar(this, new GuiBar.IBarInfoHandler() {
                 @Override public double getLevel() { return (double) menu.energy() / Math.max(1, menu.capacity()); }
-                @Override public Component getTooltip() { return Component.literal(menu.energy() + " / " + menu.capacity() + " FE"); }
+                @Override public Component getTooltip() { return energyTooltip(); }
             }, imageWidth - 12, 16, 92));
             int playerStart = menu.slots.size() - 36;
             for (int i = 0; i < menu.slots.size(); i++) {
@@ -128,8 +133,13 @@ public final class FactoryClient {
                     }
                     @Override public void updateTooltip(int mx, int my) {
                         int lane = menu.firstLane() + col;
-                        setTooltip(Tooltip.create(text("lane", lane + 1, text("status." + menu.status(lane)), menu.progress(lane),
-                                text(menu.simulation ? menu.training(lane) ? "inference" : "train" : "select"))));
+                        var hint = text(menu.simulation ? menu.training(lane) ? "inference" : "train" : "select").copy();
+                        if (menu.simulation && menu.lanes > 1) {
+                            int source = menu.modelSource(lane);
+                            hint.append("\n").append(source >= 0 && source != lane ? text("borrow", source + 1)
+                                    : text(source == lane ? "unshare" : "share"));
+                        }
+                        setTooltip(Tooltip.create(text("lane", lane + 1, text("status." + menu.status(lane)), menu.progress(lane), hint)));
                     }
                 });
                 progress.active = true;
@@ -165,10 +175,22 @@ public final class FactoryClient {
         private final class DropWindow extends GuiWindow {
             private final GuiScrollBar scroll;
             private final Component title = text("choose", menu.editingLane() + 1);
+            private boolean bulk;
 
             DropWindow(List<ItemStack> drops, int rows) {
-                super(FactoryScreen.this, (imageWidth - 138) / 2, 40, 138, 46 + 18 * Math.min(rows, 4), WindowType.UNSPECIFIED);
+                super(FactoryScreen.this, (imageWidth - 138) / 2, 40, 138,
+                        (menu.supportsBulk() ? 64 : 46) + 18 * Math.min(rows, 4), WindowType.UNSPECIFIED);
                 interactionStrategy = InteractionStrategy.NONE;
+                if (menu.supportsBulk()) {
+                    var toggle = new MekanismButton(gui(), relativeX + 7, relativeY + height - 41, width - 14, 16,
+                            text("bulk", OnOff.of(false).getTextComponent()), (button, x, y) -> {
+                                bulk = !bulk;
+                                button.setMessage(text("bulk", OnOff.of(bulk).getTextComponent()));
+                                return send(FactoryMenu.BULK);
+                            });
+                    toggle.setTooltip(Tooltip.create(text("bulk_hint")));
+                    addChild(toggle);
+                }
                 addChild(new MekanismButton(gui(), relativeX + 7, relativeY + height - 23, width - 14, 16,
                         text("none"), (button, x, y) -> send(FactoryMenu.RESET)));
                 scroll = rows > 4 ? addChild(new GuiScrollBar(gui(), relativeX + 118, relativeY + 19, 72, () -> rows, () -> 4)) : null;
@@ -251,7 +273,14 @@ public final class FactoryClient {
             renderTitleText(graphics);
             renderInventoryTextAndOther(graphics, summary(true));
             for (int col = 0; col < menu.columns; col++) {
-                if (menu.training(menu.firstLane() + col)) graphics.drawString(font, "T", menu.laneX(col) - 2, 58, 0x187334, false);
+                int lane = menu.firstLane() + col;
+                int source = menu.modelSource(lane);
+                if (source >= 0 && source != lane) {
+                    graphics.drawString(font, Integer.toString(source + 1), menu.laneX(col) + 1, 20, 0x115B65, false);
+                }
+                if (source == lane || menu.training(lane)) {
+                    graphics.drawString(font, source == lane ? "S" : "T", menu.laneX(col) - 2, 58, 0x187334, false);
+                }
             }
         }
     }
