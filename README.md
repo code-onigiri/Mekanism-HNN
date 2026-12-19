@@ -10,8 +10,8 @@ Minecraftのバージョンに合わせて、**本体とMEK Tier Libraryの両�
 
 | Minecraft | ローダー / Java | 本体 | MEK Tier Library | ソース |
 |---|---|---|---|---|
-| 1.20.1 | Forge 47 / Java 17 | [0.1.4](https://github.com/code-onigiri/Mekanism-HNN/releases/tag/v0.1.4-forge-1.20.1) | [Forge版](https://github.com/code-onigiri/mek-tier-lib/releases/tag/v0.1.0-forge-1.20.1) | [1.20.1](https://github.com/code-onigiri/mekanism-hnn/tree/1.20.1) |
-| 1.21.1 | NeoForge 21.1 / Java 21 | [0.1.2](https://github.com/code-onigiri/Mekanism-HNN/releases/tag/v0.1.2-neoforge-1.21.1) | [NeoForge版](https://github.com/code-onigiri/mek-tier-lib/releases/tag/v0.1.0) | [main](https://github.com/code-onigiri/mekanism-hnn/tree/main) |
+| 1.20.1 | Forge 47 / Java 17 | [0.1.5](https://github.com/code-onigiri/Mekanism-HNN/releases/tag/v0.1.5-forge-1.20.1) | [Forge版](https://github.com/code-onigiri/mek-tier-lib/releases/tag/v0.1.0-forge-1.20.1) | [1.20.1](https://github.com/code-onigiri/mekanism-hnn/tree/1.20.1) |
+| 1.21.1 | NeoForge 21.1 / Java 21 | [0.1.3](https://github.com/code-onigiri/Mekanism-HNN/releases/tag/v0.1.3-neoforge-1.21.1) | [NeoForge版](https://github.com/code-onigiri/mek-tier-lib/releases/tag/v0.1.0) | [main](https://github.com/code-onigiri/mekanism-hnn/tree/main) |
 
 本体とライブラリに加えて、[Mekanism](https://www.curseforge.com/minecraft/mc-mods/mekanism)、[Hostile Neural Networks](https://www.curseforge.com/minecraft/mc-mods/hostile-neural-networks)、[Placebo](https://www.curseforge.com/minecraft/mc-mods/placebo) が必要です。動作確認に使用したバージョンは以下のとおりです。
 
@@ -49,6 +49,8 @@ Minecraftのバージョンに合わせて、**本体とMEK Tier Libraryの両�
 | 電子式 | MEネットワークから材料とApplied FluxのFEを取り出し、製造品をME倉庫に戻します。接続が切れると停止します。 |
 
 0.1.3から天体型と電子式の蓄電上限はAMEの天体型と同じです。FE換算値はMekanismの設定で変わります。通常型の容量は従来どおりレーン数に比例します。
+
+[CurseForge掲載用の紹介文・アイコン・スクリーンショット](docs/)
 
 ## 開発環境
 
