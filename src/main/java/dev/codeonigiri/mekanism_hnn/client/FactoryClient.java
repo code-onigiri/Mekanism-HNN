@@ -20,6 +20,7 @@ import mekanism.client.SpecialColors;
 import mekanism.client.render.MekanismRenderer;
 import mekanism.common.MekanismLang;
 import mekanism.common.util.text.BooleanStateDisplay.OnOff;
+import mekanism.common.util.text.TextUtils;
 import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.common.inventory.container.slot.IVirtualSlot;
 import mekanism.common.inventory.container.slot.SlotOverlay;
@@ -89,6 +90,10 @@ public final class FactoryClient {
                     : text("summary", running, menu.lanes - running, menu.used());
         }
 
+        private Component energyTooltip() {
+            return Component.literal(TextUtils.format(menu.energy()) + " / " + TextUtils.format(menu.capacity()) + " FE");
+        }
+
         @Override protected void addGuiElements() {
             super.addGuiElements();
             dragging = false;
@@ -105,10 +110,10 @@ public final class FactoryClient {
                 }
                 @Override public void onClick(double x, double y, int button) { send(FactoryMenu.SORT); }
             });
-            addElement(new GuiEnergyTab(this, () -> List.of(summary(false), Component.literal(menu.energy() + " / " + menu.capacity() + " FE"))));
+            addElement(new GuiEnergyTab(this, () -> List.of(summary(false), energyTooltip())));
             addElement(new GuiVerticalPowerBar(this, new GuiBar.IBarInfoHandler() {
                 @Override public double getLevel() { return (double) menu.energy() / Math.max(1, menu.capacity()); }
-                @Override public Component getTooltip() { return Component.literal(menu.energy() + " / " + menu.capacity() + " FE"); }
+                @Override public Component getTooltip() { return energyTooltip(); }
             }, imageWidth - 12, 16, 92));
             int playerStart = menu.slots.size() - 36;
             for (int i = 0; i < menu.slots.size(); i++) {

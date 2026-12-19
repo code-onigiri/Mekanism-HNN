@@ -18,7 +18,8 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
     public static final int RESET = CHOOSE - 1;
     public static final int BULK = 20;
     private BitSet bulkLanes;
-    private static final int HEADER = 5;
+    private static final int HEADER = 3;
+    private long[] power;
     public int lanes, width, columns, inventoryY;
     public boolean simulation, applied;
     private int[] data;
@@ -45,6 +46,8 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
         filters = new SimpleContainer(simulation ? 0 : lanes * 2 + 1);
         data = new int[HEADER + 3 * lanes];
         trackArray(data);
+        power = new long[2];
+        trackArray(power);
         var handler = tile.inventory();
         for (int i = 0; i < lanes; i++) {
             final int lane = i;
@@ -92,10 +95,10 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
         firstLane = offset;
         return true;
     }
-    public int energy() { return data[0]; }
-    public int capacity() { return data[1]; }
-    public int used() { return data[2]; }
-    public boolean sorting() { return data[3] != 0; }
+    public long energy() { return power[0]; }
+    public long capacity() { return power[1]; }
+    public int used() { return data[0]; }
+    public boolean sorting() { return data[1] != 0; }
     public int status(int lane) { return data[HEADER + 3 * lane]; }
     public int progress(int lane) { return data[HEADER + 3 * lane + 1]; }
     public boolean training(int lane) { return (data[HEADER + 3 * lane + 2] & 1) != 0; }
@@ -103,7 +106,7 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
     public int modelSource(int lane) { return (data[HEADER + 3 * lane + 2] >>> 2) - 1; }
     public ItemStack prediction(int lane) { return filters.getItem(lane * 2); }
     public ItemStack choice(int lane) { return filters.getItem(lane * 2 + 1); }
-    public int editingLane() { return data[4] - 1; }
+    public int editingLane() { return data[2] - 1; }
     public boolean supportsBulk() { return !simulation && lanes >= 16; }
     private ItemStack pending() { return filters.getItem(lanes * 2); }
     public List<ItemStack> candidates() {
@@ -113,10 +116,10 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
 
     private void sync() {
         if (inv.player.level().isClientSide) return;
-        data[0] = tile.energy().getEnergyStored();
-        data[1] = tile.energy().getMaxEnergyStored();
-        data[2] = tile.used();
-        data[3] = tile.sorting() ? 1 : 0;
+        power[0] = tile.storedFE();
+        power[1] = tile.capacityFE();
+        data[0] = tile.used();
+        data[1] = tile.sorting() ? 1 : 0;
         for (int i = 0; i < lanes; i++) {
             data[HEADER + 3 * i] = tile.status(i);
             data[HEADER + 3 * i + 1] = tile.progress(i);
@@ -178,7 +181,7 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
         if (!FactoryBlockEntity.validPrediction(input) || DataModelItem.getStoredModel(input).get().fabDrops().isEmpty()) return false;
         // Automation can move the original while the window is open. Never resolve the click against a different model.
         filters.setItem(lanes * 2, input.copyWithCount(1));
-        data[4] = lane + 1;
+        data[2] = lane + 1;
         tile.setEditing(lane, true);
         return true;
     }
@@ -205,7 +208,7 @@ public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity>
     private void endSelection() {
         if (bulkLanes != null) toggleBulk();
         tile.setEditing(editingLane(), false);
-        data[4] = 0;
+        data[2] = 0;
         filters.setItem(lanes * 2, ItemStack.EMPTY);
     }
 

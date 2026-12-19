@@ -30,7 +30,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.energy.EnergyStorage;
+import net.minecraftforge.energy.IEnergyStorage;
+import mekanism.api.math.FloatingLong;
 import net.minecraftforge.items.ItemStackHandler;
 
 public class FactoryBlockEntity extends TileEntityConfigurableMachine {
@@ -64,8 +65,9 @@ public class FactoryBlockEntity extends TileEntityConfigurableMachine {
         lanes = new Lane[tier.processes()];
         Arrays.setAll(lanes, i -> new Lane());
         inventory = new Storage();
-        long capacity = (long) lanes.length * (simulation ? HostileConfig.simPowerCap : HostileConfig.fabPowerCap);
-        power = new Power((int) Math.min(Integer.MAX_VALUE, capacity));
+        long capacity = instant ? FloatingLong.MAX_VALUE.divideToLong(MekanismConfig.general.forgeConversionRate.get())
+                : (long) lanes.length * (simulation ? HostileConfig.simPowerCap : HostileConfig.fabPowerCap);
+        power = new Power(capacity);
         configComponent = new TileComponentConfig(this, TransmissionType.ITEM, TransmissionType.ENERGY);
         ports = new FactoryPorts(this);
         addCapabilityResolver(mekanism.common.capabilities.resolver.BasicCapabilityResolver.constant(
@@ -91,7 +93,9 @@ public class FactoryBlockEntity extends TileEntityConfigurableMachine {
     public FactoryTierDefinition tier() { return tier; }
     public boolean simulation() { return simulation; }
     public ItemStackHandler inventory() { return inventory; }
-    public EnergyStorage energy() { return power; }
+    public IEnergyStorage energy() { return power; }
+    public long storedFE() { return power.stored; }
+    long capacityFE() { return power.capacity; }
     public int used() { return used; }
     public int status(int i) { return lanes[i].status; }
     public int progress(int i) { return lanes[i].duration == 0 ? 0 : 100 * lanes[i].ticks / lanes[i].duration; }
@@ -192,16 +196,28 @@ public class FactoryBlockEntity extends TileEntityConfigurableMachine {
         return true;
     }
 
-    private final class Power extends EnergyStorage {
-        Power(int capacity) { super(capacity, capacity, 0); }
+    private final class Power implements IEnergyStorage {
+        final long capacity;
+        long stored;
+
+        Power(long capacity) { this.capacity = capacity; }
+
+        // Forge's capability is int-sized; never use its truncated view for accounting.
+        @Override public int getEnergyStored() { return (int) Math.min(Integer.MAX_VALUE, stored); }
+        @Override public int getMaxEnergyStored() { return (int) Math.min(Integer.MAX_VALUE, capacity); }
+        @Override public boolean canReceive() { return true; }
+        @Override public boolean canExtract() { return false; }
+        @Override public int extractEnergy(int amount, boolean simulate) { return 0; }
         @Override public int receiveEnergy(int amount, boolean simulate) {
             if (amount <= 0 || isRemoved()) return 0;
-            int received = super.receiveEnergy(amount, simulate);
-            if (!simulate && received > 0) setChanged();
+            int received = (int) Math.min(amount, capacity - stored);
+            if (!simulate && received > 0) {
+                stored += received;
+                setChanged();
+            }
             return received;
         }
-        void restore(int amount) { energy = Math.max(0, Math.min(amount, capacity)); }
-        void pay(int amount) { energy -= amount; used += amount; }
+        void pay(int amount) { stored -= amount; used += amount; }
     }
 
     private final class Storage extends ItemStackHandler {
@@ -427,7 +443,7 @@ public class FactoryBlockEntity extends TileEntityConfigurableMachine {
 
     private int advance(int base, Lane lane) {
         if (lane.ticks < lane.duration) {
-            if (power.getEnergyStored() < lane.cost) return ENERGY;
+            if (power.stored < lane.cost) return ENERGY;
             power.pay(lane.cost);
             lane.ticks++;
             return RUNNING;
@@ -513,10 +529,10 @@ public class FactoryBlockEntity extends TileEntityConfigurableMachine {
             int cost = (int) Math.ceil(baseCost * Math.pow(multiplier, 2 * speed - efficiency));
             int count = Math.min(instant ? limit : Math.min(limit, parallelism()), input.getCount());
             if (this instanceof Network network) {
-                int target = (int) Math.min((long) cost * count, Math.min(power.getMaxEnergyStored(), Integer.MAX_VALUE - used));
-                if (target > power.getEnergyStored()) network.requestEnergy(target - power.getEnergyStored());
+                long target = Math.min((long) cost * count, Math.min(power.capacity, Integer.MAX_VALUE - used));
+                if (target > power.stored) network.requestEnergy((int) (target - power.stored));
             }
-            if (cost > 0) count = Math.min(count, Math.min(power.getEnergyStored(), Integer.MAX_VALUE - used) / cost);
+            if (cost > 0) count = (int) Math.min(count, Math.min(power.stored, Integer.MAX_VALUE - used) / cost);
             if (count == 0) return ENERGY;
             lane.cost = cost * count;
             lane.held = inventory.extractItem(slot, count, false);
@@ -564,7 +580,7 @@ public class FactoryBlockEntity extends TileEntityConfigurableMachine {
     }
 
     public boolean copyStateTo(FactoryBlockEntity target) {
-        if (target.simulation != simulation || target.lanes.length < lanes.length || target.power.getMaxEnergyStored() < power.getEnergyStored()) return false;
+        if (target.simulation != simulation || target.lanes.length < lanes.length || target.capacityFE() < storedFE()) return false;
         target.load(saveWithoutMetadata());
         target.setChanged();
         return true;
@@ -574,7 +590,7 @@ public class FactoryBlockEntity extends TileEntityConfigurableMachine {
         super.saveAdditional(tag);
         tag.putString("tier", tier.id());
         tag.put("inventory", inventory.serializeNBT());
-        tag.putInt("energy", power.getEnergyStored());
+        tag.putLong("energy", power.stored);
         tag.putInt("first", first);
         tag.putInt("nextInput", nextInput);
         if (sharedModel >= 0) tag.putInt("sharedModel", sharedModel);
@@ -610,7 +626,7 @@ public class FactoryBlockEntity extends TileEntityConfigurableMachine {
         for (int i = 0; i < lanes.length; i++) lanes[i].load(jobs.getCompound(i));
         for (Lane lane : lanes) if (lane.borrowedFrom >= 0) lanes[lane.borrowedFrom].borrowers++;
         sharedModel = tag.contains("sharedModel") ? tag.getInt("sharedModel") : -1;
-        power.restore(tag.getInt("energy"));
+        power.stored = Math.max(0, Math.min(tag.getLong("energy"), power.capacity));
         first = tag.getInt("first");
         nextInput = tag.getInt("nextInput");
         sorting = !tag.contains("sorting") || tag.getBoolean("sorting");

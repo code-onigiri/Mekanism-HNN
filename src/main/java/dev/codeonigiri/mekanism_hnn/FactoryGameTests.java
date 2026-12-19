@@ -467,6 +467,38 @@ public final class FactoryGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void largeEnergyBuffer(GameTestHelper test) {
+        var base = place(test, true, "normal", BlockPos.ZERO);
+        var legacy = base.saveWithoutMetadata();
+        legacy.putInt("energy", 1_999_872);
+        base.load(legacy);
+        test.assertTrue(base.storedFE() == 1_999_872 && base.capacityFE() == dev.shadowsoffire.hostilenetworks.HostileConfig.simPowerCap,
+                "Old integer FE storage changed");
+        if (ModList.get().isLoaded("astral_mekanism")) {
+            var sim = place(test, true, "ame_astral_essential", new BlockPos(1, 0, 0));
+            var fab = place(test, false, "ame_applied", new BlockPos(2, 0, 0));
+            long max = mekanism.api.math.FloatingLong.MAX_VALUE.divideToLong(mekanism.common.config.MekanismConfig.general.forgeConversionRate.get());
+            test.assertTrue(sim.capacityFE() == max && fab.capacityFE() == max && max > Integer.MAX_VALUE, "AME capacity truncated");
+            var fe = sim.getCapability(ForgeCapabilities.ENERGY, Direction.UP).orElseThrow(AssertionError::new);
+            fe.receiveEnergy(Integer.MAX_VALUE, false);
+            fe.receiveEnergy(Integer.MAX_VALUE, false);
+            sim.inventory().setStackInSlot(0, trained(model("creeper")));
+            sim.inventory().setStackInSlot(1, model("creeper").input().copy());
+            tick(sim, 1);
+            var saved = sim.saveWithoutMetadata();
+            sim.load(saved);
+            var menu = new FactoryMenu(1, test.makeMockSurvivalPlayer().getInventory(), sim);
+            test.assertTrue(menu.energy() == 2L * Integer.MAX_VALUE - 128 && menu.capacity() == max, "FE truncated in processing, NBT or menu");
+            saved.putLong("energy", max - 3);
+            sim.load(saved);
+            test.assertTrue(fe.receiveEnergy(20, true) == 3 && sim.storedFE() == max - 3
+                    && fe.receiveEnergy(20, false) == 3 && fe.receiveEnergy(1, false) == 0 && sim.storedFE() == max,
+                    "Overflow at AME capacity");
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void appliedMachines(GameTestHelper test) {
         if (!ModList.get().isLoaded("astral_mekanism")) {
             test.assertFalse(MekanismHnn.SIMULATION.containsKey("ame_applied"), "Electronic machine without AME");
