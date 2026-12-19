@@ -1,4 +1,4 @@
-# Mekanism Neural Factories｜開発計画
+# Mekanism-HNN｜開発計画
 
 2026年12月18日 • 名称は仮称 • 設計段階、動作検証前  
 **1.20.1 Forgeで先行開発し、1.21.1 NeoForgeにも同じ2系統を提供する。**

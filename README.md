@@ -1,4 +1,4 @@
-# Mekanism Neural Factories
+# Mekanism-HNN
 
 Hostile Neural Networks（HNN）のシミュレーションとルート製造を、Mekanismの工場のように並列化するMinecraft Modです。1台で複数のモブを処理でき、面設定や自動分配で搬入・搬出を管理できます。
 

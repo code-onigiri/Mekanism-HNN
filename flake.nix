@@ -1,5 +1,5 @@
 {
-  description = "Mekanism Neural Factories development environment (NeoForge 1.21.1)";
+  description = "Mekanism-HNN development environment (NeoForge 1.21.1)";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -25,7 +25,7 @@
               export TMPDIR="$GRADLE_USER_HOME/tmp"
               mkdir -p "$TMPDIR"
               export LD_LIBRARY_PATH="/run/opengl-driver/lib:${pkgs.lib.makeLibraryPath graphicsLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-              echo "Mekanism Neural Factories dev shell"
+              echo "Mekanism-HNN dev shell"
               echo "  build: gradle build"
               echo "  client: gradle runClient"
               echo "  server: gradle runServer"

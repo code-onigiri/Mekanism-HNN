@@ -2,6 +2,6 @@
   "pack": {
     "pack_format": 34,
     "supported_formats": [34, 48],
-    "description": "Mekanism Neural Factories resources"
+    "description": "Mekanism-HNN resources"
   }
 }
