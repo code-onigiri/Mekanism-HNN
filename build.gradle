@@ -94,6 +94,7 @@ apply from: 'recipes.gradle'
 def languages = layout.buildDirectory.dir('generated/languages')
 tasks.register('factoryLanguages') {
     inputs.dir('src/gui')
+    inputs.property('modName', mod_name)
     inputs.property('tiers', factoryTiers)
     outputs.dir(languages)
     doLast {
@@ -107,7 +108,7 @@ tasks.register('factoryLanguages') {
         ['en_us', 'ja_jp'].each { locale ->
             def japanese = locale == 'ja_jp'
             def lang = new groovy.json.JsonSlurper().parse(file("src/gui/${locale}.json"))
-            lang["itemGroup.${mod_id}"] = japanese ? 'Mekanism ニューラル工場' : 'Mekanism Neural Factories'
+            lang["itemGroup.${mod_id}"] = mod_name
             factoryTiers.eachWithIndex { tier, i ->
                 def name = tier.replaceFirst('^ame_astral_(.+)$', 'AME_$1_astral').replaceFirst('^ame_', 'AME_')
                 def prefix = japanese ? ja[i] : name.split('_').collect { it.capitalize() }.join(' ') + ' '

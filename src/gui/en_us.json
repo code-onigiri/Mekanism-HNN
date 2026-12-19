@@ -1,6 +1,6 @@
 {
-  "config.jade.plugin_mekanism_hnn.factory": "Neural factory status",
-  "gui.mekanism_hnn.compound": "Neural factories require individual models, not composite models.",
+  "config.jade.plugin_mekanism_hnn.factory": "Mekanism-HNN status",
+  "gui.mekanism_hnn.compound": "Mekanism-HNN requires individual models, not composite models.",
   "mekanism_hnn.jade.running": "Running: %s / %s",
   "gui.mekanism_hnn.status.0": "Running",
   "gui.mekanism_hnn.status.1": "Not configured",

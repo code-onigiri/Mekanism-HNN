@@ -1,6 +1,6 @@
 {
-  "config.jade.plugin_mekanism_hnn.factory": "ニューラル工場の稼働状況",
-  "gui.mekanism_hnn.compound": "ニューラル工場は複合モデル非対応です。単体のデータモデルを使ってください。",
+  "config.jade.plugin_mekanism_hnn.factory": "Mekanism-HNNの稼働状況",
+  "gui.mekanism_hnn.compound": "Mekanism-HNNは複合モデル非対応です。単体のデータモデルを使ってください。",
   "mekanism_hnn.jade.running": "稼働：%s / %s",
   "gui.mekanism_hnn.status.0": "稼働中",
   "gui.mekanism_hnn.status.1": "未設定",
