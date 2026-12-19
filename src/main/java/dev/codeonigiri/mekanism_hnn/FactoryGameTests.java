@@ -160,6 +160,16 @@ public final class FactoryGameTests {
         tick(fab, 51);
         test.assertTrue(ItemStack.matches(fab.inventory().getStackInSlot(1), creeper.fabDrops().get(1)),
                 "Cancel changed the selected output");
+        fab.inventory().setStackInSlot(0, creeper.getPredictionDrop().copy());
+        tick(fab, 10);
+        test.assertTrue(fab.locked(0), "Expected active fabrication before reset");
+        menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
+        test.assertTrue(menu.clickMenuButton(player, FactoryMenu.RESET), "Cannot clear selection");
+        tick(fab, 80);
+        test.assertTrue(!fab.editing(0) && !fab.locked(0) && fab.prediction(0).isEmpty() && fab.choice(0).isEmpty()
+                && ItemStack.matches(fab.inventory().getStackInSlot(0), creeper.getPredictionDrop())
+                && ItemStack.matches(fab.inventory().getStackInSlot(1), creeper.fabDrops().get(1)), "Reset lost items or resumed");
+        test.assertFalse(menu.clickMenuButton(player, FactoryMenu.RESET), "Accepted stale reset");
         menu.clickMenuButton(player, FactoryMenu.CONFIGURE);
         menu.removed(player);
         test.assertFalse(fab.editing(0), "Closing menu left fabrication paused");
