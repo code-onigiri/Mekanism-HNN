@@ -1,0 +1,44 @@
+def recipesDir = layout.buildDirectory.dir('generated/factoryRecipes')
+
+tasks.register('generateFactoryRecipes') {
+    inputs.property('kinds', project.ext.factoryKinds)
+    outputs.dir(recipesDir)
+    doLast {
+        def out = recipesDir.get().dir('data/mekanism_hnn/recipes').asFile
+        out.mkdirs()
+        // Match the enriching factory materials of each provider. Creative is not craftable.
+        def core = [basic:['basic','ingots/iron'], advanced:['infused','ingots/osmium'],
+                    elite:['reinforced','ingots/gold'], ultimate:['atomic','gems/diamond']]
+        def extras = [absolute:['radiance','gems/emerald'], supreme:['thermonuclear','ingots/netherite'],
+                      cosmic:['shining','ingots/refined_obsidian'], infinite:['spectrum','pellets/plutonium','pellets/polonium']]
+        def evolved = [overclocked:['hypercharged','ingots/uranium'], quantum:['subatomic','ingots/tin'],
+                       dense:['singular','ingots/bronze'], multiversal:['exoversal','ingots/netherite']]
+        project.ext.factoryKinds.each { kind ->
+            def id = { tier -> "mekanism_hnn:${kind}_factory_${tier}" }
+            def empty = { tier -> [type:'forge:nbt', item:id(tier)] }
+            def write = { tier, pattern, key ->
+                key.C = [tag:"forge:circuits/${tier}"]
+                def recipe = [type:'minecraft:crafting_shaped', pattern:pattern, key:key, result:[item:id(tier)]]
+                if (!core.containsKey(tier)) recipe.conditions = [[type:'forge:item_exists', item:id(tier)]]
+                new File(out, "${kind}_factory_${tier}.json").text = groovy.json.JsonOutput.toJson(recipe)
+            }
+            def chain = { provider, tiers, previous ->
+                tiers.each { tier, parts ->
+                    def key = [A:[tag:"${provider}:alloys/${parts[0]}"], I:[tag:"forge:${parts[1]}"], P:empty(previous)]
+                    if (parts.size() == 3) key.J = [tag:"forge:${parts[2]}"]
+                    write(tier, ['ACA', key.J ? 'IPJ' : 'IPI', 'ACA'], key)
+                    previous = tier
+                }
+            }
+            chain('mekanism', core, 'normal')
+            chain('mekanism_extras', extras, 'ultimate')
+            chain('evolvedmekanism', evolved, 'ultimate')
+            [absolute:'overclocked', supreme:'quantum', cosmic:'dense', infinite:'multiversal'].each { mx, em ->
+                write("${mx}_${em}", ['ACT','PXQ','TCA'], [A:[tag:"mekanism_extras:alloys/${extras[mx][0]}"],
+                      T:[tag:"evolvedmekanism:alloys/${evolved[em][0]}"], X:[item:'mekanism:steel_casing'],
+                      P:empty(mx), Q:empty(em)])
+            }
+        }
+    }
+}
+sourceSets.main.resources.srcDir tasks.named('generateFactoryRecipes')

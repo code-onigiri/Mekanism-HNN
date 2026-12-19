@@ -5,6 +5,9 @@ import dev.codeonigiri.mekanism_hnn.FactoryMenu;
 import dev.codeonigiri.mekanism_hnn.MekanismHnn;
 import java.util.List;
 
+import dev.codeonigiri.mek_tier_lib.client.FactoryScrollAccess;
+import dev.codeonigiri.mek_tier_lib.mixin.client.SlotPositionAccessor;
+import mekanism.client.gui.element.GuiElement;
 import dev.codeonigiri.mek_tier_lib.client.FactoryScrollLayout;
 import net.minecraft.world.inventory.Slot;
 import mekanism.client.gui.GuiConfigurableTile;
@@ -58,7 +61,7 @@ public final class FactoryClient {
         return Component.translatable("gui.mekanism_hnn." + key, args);
     }
 
-    private static final class FactoryScreen extends GuiConfigurableTile<FactoryBlockEntity, FactoryMenu> {
+    private static final class FactoryScreen extends GuiConfigurableTile<FactoryBlockEntity, FactoryMenu> implements FactoryScrollAccess {
         private static final SlotType[] TYPES = {SlotType.INPUT, SlotType.INPUT_2, SlotType.OUTPUT_2, SlotType.OUTPUT};
         private boolean dragging;
         private DropWindow picker;
@@ -207,79 +210,51 @@ public final class FactoryClient {
         }
 
 
-        private boolean hasProcessScroll() { return menu.lanes > menu.columns; }
-        private int trackLeft() { return menu.laneX(0) - 1; }
-        private int trackRight() { return menu.laneX(menu.columns - 1) + 17; }
-        private int trackY() { return inventoryLabelY - FactoryScrollLayout.INVENTORY_Y_OFFSET + 3; }
-        private int trackWidth() { return trackRight() - trackLeft(); }
-        private int thumbWidth() { return Math.max(12, trackWidth() * menu.columns / menu.lanes); }
-        private int travel() { return trackWidth() - thumbWidth(); }
-        private int thumbLeft() {
-            return trackLeft() + Math.round((float) travel() * menu.firstLane() / (menu.lanes - menu.columns));
+        @Override public boolean mekTierLib$hasProcessScroll() { return menu.lanes > menu.columns; }
+        @Override public boolean mekTierLib$isProcessSlot(Slot slot) { return slot.index < menu.lanes * (menu.simulation ? 4 : 2); }
+        @Override public boolean mekTierLib$isProcessSlotVisible(Slot slot) { return slot.isActive(); }
+        @Override public boolean mekTierLib$isProcessWidget(GuiElement widget) {
+            return !widget.isOverlay && (widget instanceof GuiSlot || widget instanceof GuiProgress) && widget.getRelativeY() < 108;
         }
-        private boolean isProcessArea(double x, double y) {
-            return picker == null && hasProcessScroll() && getWindowHovering(x, y) == null
-                    && x >= leftPos + trackLeft() && x < leftPos + trackRight()
-                    && y >= topPos + 10 && y <= topPos + trackY() + 5;
+        @Override public int mekTierLib$getGuiLeft() { return leftPos; }
+        @Override public int mekTierLib$getGuiTop() { return topPos; }
+        @Override public int mekTierLib$getTrackLeft() { return menu.laneX(0) - 1; }
+        @Override public int mekTierLib$getTrackRight() { return menu.laneX(menu.columns - 1) + 17; }
+        @Override public int mekTierLib$getTrackY() { return inventoryLabelY - FactoryScrollLayout.INVENTORY_Y_OFFSET + 3; }
+        private int trackWidth() { return mekTierLib$getTrackRight() - mekTierLib$getTrackLeft(); }
+        @Override public int mekTierLib$getThumbWidth() { return Math.max(12, trackWidth() * menu.columns / menu.lanes); }
+        private int travel() { return trackWidth() - mekTierLib$getThumbWidth(); }
+        @Override public int mekTierLib$getThumbLeft() {
+            return mekTierLib$getTrackLeft() + Math.round((float) travel() * menu.firstLane() / (menu.lanes - menu.columns));
         }
-        private boolean isScrollTrack(double x, double y) {
-            return isProcessArea(x, y) && y >= topPos + trackY() - 2;
+        @Override public boolean mekTierLib$isProcessArea(double x, double y) {
+            return picker == null && mekTierLib$hasProcessScroll() && getWindowHovering(x, y) == null
+                    && x >= leftPos + mekTierLib$getTrackLeft() && x < leftPos + mekTierLib$getTrackRight()
+                    && y >= topPos + 10 && y <= topPos + mekTierLib$getTrackY() + 5;
         }
-        private void scrollTo(double x) {
-            double local = x - leftPos - trackLeft() - thumbWidth() / 2.0;
+        @Override public boolean mekTierLib$isScrollTrack(double x, double y) {
+            return mekTierLib$isProcessArea(x, y) && y >= topPos + mekTierLib$getTrackY() - 2;
+        }
+        @Override public void mekTierLib$startScrollDrag() { dragging = true; }
+        @Override public boolean mekTierLib$isScrollDragging() { return dragging; }
+        @Override public void mekTierLib$stopScrollDrag() { dragging = false; }
+        @Override public void mekTierLib$scrollTo(double x) {
+            double local = x - leftPos - mekTierLib$getTrackLeft() - mekTierLib$getThumbWidth() / 2.0;
             int target = (int) Math.round(Math.max(0, Math.min(1, local / travel())) * (menu.lanes - menu.columns));
-            scrollBy(target - menu.firstLane());
+            mekTierLib$scrollBy(target - menu.firstLane());
         }
-        private void scrollBy(int amount) {
+        @Override public void mekTierLib$scrollBy(int amount) {
             if (!menu.scrollTo(menu.firstLane() + amount)) return;
             send(FactoryMenu.SCROLL + menu.firstLane());
             int parts = menu.simulation ? 4 : 2;
             for (int i = 0; i < menu.lanes * parts; i++) {
                 Slot slot = menu.slots.get(i);
-                slot.x = slot.isActive() ? menu.laneX(i / parts - menu.firstLane()) : -10_000;
+                ((SlotPositionAccessor) slot).mekTierLib$setX(slot.isActive() ? menu.laneX(i / parts - menu.firstLane()) : -10_000);
             }
-        }
-        private void drawScrollTrack(GuiGraphics graphics) {
-            if (!hasProcessScroll()) return;
-            int x = trackLeft(), y = trackY(), right = trackRight();
-            graphics.fill(x, y, right, y + 2, 0xFF383838);
-            graphics.fill(thumbLeft(), y - 1, thumbLeft() + thumbWidth(), y + 3, 0xFFB0B0B0);
-        }
-
-        @Override public boolean mouseClicked(double x, double y, int button) {
-            if (button == 0 && isScrollTrack(x, y)) {
-                dragging = true;
-                scrollTo(x);
-                return true;
-            }
-            return super.mouseClicked(x, y, button);
-        }
-
-        @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-            if (dragging && button == 0) {
-                scrollTo(x);
-                return true;
-            }
-            return super.mouseDragged(x, y, button, dx, dy);
-        }
-
-        @Override public boolean mouseReleased(double x, double y, int button) {
-            if (button == 0) dragging = false;
-            return super.mouseReleased(x, y, button);
-        }
-
-        @Override public boolean mouseScrolled(double x, double y, double delta) {
-            if (super.mouseScrolled(x, y, delta)) return true;
-            if (isProcessArea(x, y) && delta != 0) {
-                scrollBy(delta < 0 ? 1 : -1);
-                return true;
-            }
-            return false;
         }
 
         @Override protected void drawForegroundText(GuiGraphics graphics, int mouseX, int mouseY) {
             renderTitleText(graphics);
-            drawScrollTrack(graphics);
             graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, titleTextColor(), false);
             Component info = summary(true);
             graphics.drawString(font, info, imageWidth - font.width(info) - 7, inventoryLabelY, titleTextColor(), false);
