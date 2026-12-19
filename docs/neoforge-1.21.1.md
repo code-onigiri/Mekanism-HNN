@@ -2,4 +2,3 @@
 
 The mod icon now shows a Simulation Chamber.
 
-Modアイコンをシミュレーションチャンバーに変更しました。

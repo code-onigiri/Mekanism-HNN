@@ -1,40 +1,36 @@
-# Mekanism-HNN — CurseForge 登録シート
+# Mekanism-HNN — CurseForge listing
 
-[紹介文（英語・日本語）](description.md) · [アイコンを開く](Mekanism-HNN.png) · [Forge更新履歴](forge-1.20.1.md) · [NeoForge更新履歴](neoforge-1.21.1.md)
+[Description](description.md) · [Project icon (400 × 400 PNG)](Mekanism-HNN.png) · [Forge changelog](forge-1.20.1.md) · [NeoForge changelog](neoforge-1.21.1.md)
 
-画像はリンク先の「Download raw file」から個別に保存できます。Minecraftのファイル欄には下記のJarをそれぞれ登録します。
+## Project details
 
-## 1. プロジェクト
-
-- 作成ページ：https://authors.curseforge.com/project/create
 - Game / Class: Minecraft / Mods
 - Name: Mekanism-HNN
-- Slug候補: `mekanism-hnn`
-- Summary: Run Hostile Neural Networks simulations and loot fabrication in parallel with Mekanism-style factories, shared data models and automatic input balancing.
-- Avatar: `Mekanism-HNN.png`（400×400、PNG）
-- Description: `description.md`（英語→日本語）。Markdownモードで貼り、公開プレビューで見出しとリンクを確認。
-- Category候補: Technology → Processing / Automation。追加カテゴリは画面上で選べるものだけを選択。
-- License: All Rights Reserved（両Jarのメタデータと同じ）
-- Authors: codeonigiri（Mod内表記。プロジェクト所有者には自分のCurseForgeアカウントを使用）
+- Suggested slug: `mekanism-hnn`
+- Category: Technology → Processing / Automation
+- License: All Rights Reserved
+- Author: codeonigiri
 - Source: https://github.com/code-onigiri/Mekanism-HNN
 - Issues: https://github.com/code-onigiri/Mekanism-HNN/issues
 
-## 2. ファイルを2件登録
+## Summary
 
-同じプロジェクトに以下の2つのJarを別ファイルとして登録します。
+Run Hostile Neural Networks simulations and loot fabrication in parallel with Mekanism-style factories, shared data models and automatic input balancing.
+
+## Files
 
 | Display Name | Game Version | Loader | Java | File | Changelog |
 |---|---|---|---|---|---|
 | Mekanism-HNN 0.1.5 — Forge 1.20.1 | 1.20.1 | Forge | 17 | [mekanism_hnn-forge-1.20.1-0.1.5.jar](https://github.com/code-onigiri/Mekanism-HNN/releases/download/v0.1.5-forge-1.20.1/mekanism_hnn-forge-1.20.1-0.1.5.jar) | `forge-1.20.1.md` |
 | Mekanism-HNN 0.1.3 — NeoForge 1.21.1 | 1.21.1 | NeoForge | 21 | [mekanism_hnn-0.1.3.jar](https://github.com/code-onigiri/Mekanism-HNN/releases/download/v0.1.3-neoforge-1.21.1/mekanism_hnn-0.1.3.jar) | `neoforge-1.21.1.md` |
 
-## 3. Relations（ファイル別）
+## Dependencies
 
-- Required Dependency: [Mekanism](https://www.curseforge.com/minecraft/mc-mods/mekanism)、[Hostile Neural Networks](https://www.curseforge.com/minecraft/mc-mods/hostile-neural-networks)、[Placebo](https://www.curseforge.com/minecraft/mc-mods/placebo)、MEK Tier Library。
-- Optional Dependency: Mekanism Extras、Evolved Mekanism、Evolved Mekanism Extras、Just Enough Items (JEI)、Jade。
-- Forge 1.20.1のみ任意: Astral Mekanism & Energistics。NeoForge側には指定しないでください。
+- Required: [Mekanism](https://www.curseforge.com/minecraft/mc-mods/mekanism), [Hostile Neural Networks](https://www.curseforge.com/minecraft/mc-mods/hostile-neural-networks), [Placebo](https://www.curseforge.com/minecraft/mc-mods/placebo) and [MEK Tier Library](https://github.com/code-onigiri/mek-tier-lib/releases).
+- Optional: Mekanism Extras, Evolved Mekanism, Evolved Mekanism Extras, Just Enough Items (JEI) and Jade.
+- Optional on Forge 1.20.1 only: Astral Mekanism & Energistics.
 
-## 4. Gallery（画像と英語キャプション）
+## Gallery captions
 
 - [00-production.png](00-production.png) — Sixteen simulation lanes running from one shared Creeper data model. (NeoForge 1.21.1, Evolved Mekanism Extras)
 - [01-shared-model.png](01-shared-model.png) — A 256-lane Astral factory. The green S marks the source; each 1 points back to lane one. (Forge 1.20.1, AME)
