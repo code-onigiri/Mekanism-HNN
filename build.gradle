@@ -1,0 +1,116 @@
+plugins {
+    id 'net.neoforged.moddev' version '2.0.107'
+}
+
+group = mod_group_id
+version = mod_version
+base.archivesName = mod_id
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    maven { url = 'https://cursemaven.com/'; content { includeGroup 'curse.maven' } }
+    maven { url = 'https://maven.shadowsoffire.dev/releases'; content { includeGroup 'dev.shadowsoffire' } }
+}
+
+configurations {
+    clientRuntimeMods
+}
+
+dependencies {
+    implementation 'curse.maven:mekanism-268560:7904058'
+    implementation 'curse.maven:hostile-neural-networks-552574:9712530'
+    implementation 'dev.shadowsoffire:Placebo:1.21.1-9.9.0'
+    implementation 'dev.codeonigiri.mek_tier_lib:mek-tier-lib:0.1.0'
+
+    clientRuntimeMods 'curse.maven:extra-hostile-neural-networks-1162278:8531861'
+    // Clients always get the addons; the flags opt other runs into the same dependencies.
+    def eme = project.hasProperty('withEME')
+    def mx = eme || project.hasProperty('withMX') ? 'runtimeOnly' : 'clientRuntimeMods'
+    def em = eme || project.hasProperty('withEM') ? 'runtimeOnly' : 'clientRuntimeMods'
+    add(mx, 'curse.maven:mekanism-extras-1026040:9476799')
+    add(mx, 'curse.maven:mekanism-generators-268566:7904061')
+    add(em, 'curse.maven:evolved-mekanism-1230085:9685802')
+    add(em, 'curse.maven:iglee-library-541199:7000755')
+    add(eme ? 'runtimeOnly' : 'clientRuntimeMods', 'curse.maven:evolved-mekanism-extras-1268159:8678947')
+}
+
+apply from: 'compat.gradle'
+
+neoForge {
+    version = neoforge_version
+    runs {
+        client {
+            client()
+            if (project.hasProperty('quickPlayWorld')) programArguments.addAll '--quickPlaySingleplayer', project.property('quickPlayWorld')
+        }
+        server { server(); programArgument '--nogui' }
+        gameTestServer {
+            type = 'gameTestServer'
+            systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+        }
+        data {
+            data()
+            programArguments.addAll '--mod', mod_id, '--all', '--output', file('src/generated/resources').absolutePath,
+                    '--existing', file('src/main/resources').absolutePath
+        }
+        configureEach {
+            gameDirectory = file("${project.findProperty('trialRunRoot') ?: 'run'}/${name}")
+            if (project.hasProperty('recoverTiers')) systemProperty 'mekanism_hnn.recoverTiers', 'true'
+        }
+    }
+    mods { "${mod_id}" { sourceSet sourceSets.main } }
+}
+
+// NeoForge discovers mods on the launch classpath, not its legacy library list.
+tasks.named('runClient', JavaExec) {
+    classpath configurations.clientRuntimeMods
+}
+
+sourceSets.main.resources.srcDir 'src/generated/resources'
+
+ext.factoryTiers = ['normal', 'basic', 'advanced', 'elite', 'ultimate',
+        'absolute', 'supreme', 'cosmic', 'infinite', 'overclocked', 'quantum', 'dense',
+        'multiversal', 'creative', 'absolute_overclocked', 'supreme_quantum', 'cosmic_dense',
+        'infinite_multiversal']
+ext.factoryKinds = ['simulation', 'loot']
+apply from: 'art.gradle'
+
+def languages = layout.buildDirectory.dir('generated/languages')
+tasks.register('factoryLanguages') {
+    inputs.dir('src/gui')
+    inputs.property('tiers', factoryTiers)
+    outputs.dir(languages)
+    doLast {
+        def ja = ['通常', '基本', '発展', '精鋭', '究極', 'アブソリュート', 'スプリーム', 'コズミック',
+                  'インフィニット', 'オーバークロック', '量子', '高密度', 'マルチバーサル', 'クリエイティブ',
+                  'アブソリュート・オーバークロック', 'スプリーム・量子', 'コズミック・高密度', 'インフィニット・マルチバーサル']
+        ['en_us', 'ja_jp'].each { locale ->
+            def japanese = locale == 'ja_jp'
+            def lang = new groovy.json.JsonSlurper().parse(file("src/gui/${locale}.json"))
+            lang["itemGroup.${mod_id}"] = japanese ? 'Mekanism ニューラル工場' : 'Mekanism Neural Factories'
+            factoryTiers.eachWithIndex { tier, i ->
+                def prefix = japanese ? ja[i] : tier.split('_').collect { it.capitalize() }.join(' ') + ' '
+                if (tier == 'normal') prefix = ''
+                ['block', 'container'].each { key ->
+                    lang["${key}.${mod_id}.simulation_factory_${tier}"] = prefix + (japanese ? 'シミュレーション工場' : 'Simulation Factory')
+                    lang["${key}.${mod_id}.loot_factory_${tier}"] = prefix + (japanese ? '戦利品製造工場' : 'Loot Fabrication Factory')
+                }
+            }
+            def target = languages.get().file("assets/${mod_id}/lang/${locale}.json").asFile
+            target.parentFile.mkdirs()
+            target.text = groovy.json.JsonOutput.toJson(lang)
+        }
+    }
+}
+sourceSets.main.resources.srcDir tasks.named('factoryLanguages')
+
+processResources {
+    inputs.properties([
+            mod_id: mod_id, mod_name: mod_name, mod_version: mod_version,
+            mod_license: mod_license, mod_authors: mod_authors,
+            mod_description: mod_description, loader_version_range: loader_version_range,
+            neo_version_range: neo_version_range, minecraft_version_range: minecraft_version_range,
+            mekanism_version_range: mekanism_version_range
+    ])
+    filesMatching('META-INF/neoforge.mods.toml') { expand project.properties }
+}

@@ -1,0 +1,196 @@
+package dev.codeonigiri.mekanism_hnn.client;
+
+import dev.codeonigiri.mekanism_hnn.FactoryBlockEntity;
+import dev.codeonigiri.mekanism_hnn.FactoryMenu;
+import dev.codeonigiri.mekanism_hnn.MekanismHnn;
+import java.util.List;
+import dev.codeonigiri.mek_tier_lib.client.FactoryScrollAccess;
+import dev.codeonigiri.mek_tier_lib.client.FactoryScrollLayout;
+import dev.codeonigiri.mek_tier_lib.mixin.client.SlotPositionAccessor;
+import net.minecraft.world.inventory.Slot;
+import mekanism.client.gui.GuiConfigurableTile;
+import mekanism.client.gui.element.GuiElement;
+import mekanism.client.gui.element.GuiInsetElement;
+import mekanism.client.SpecialColors;
+import mekanism.client.render.MekanismRenderer;
+import mekanism.client.render.IFancyFontRenderer.TextAlignment;
+import mekanism.common.MekanismLang;
+import mekanism.common.util.text.BooleanStateDisplay.OnOff;
+import mekanism.client.gui.element.tab.GuiEnergyTab;
+import mekanism.common.inventory.container.slot.IVirtualSlot;
+import mekanism.common.inventory.container.slot.SlotOverlay;
+import mekanism.client.gui.element.bar.GuiBar;
+import mekanism.client.gui.element.bar.GuiVerticalPowerBar;
+import mekanism.client.gui.element.progress.GuiProgress;
+import mekanism.client.gui.element.progress.ProgressType;
+import mekanism.client.gui.element.slot.GuiSlot;
+import mekanism.client.gui.element.slot.SlotType;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
+
+@EventBusSubscriber(modid = MekanismHnn.MOD_ID, value = Dist.CLIENT)
+public final class FactoryClient {
+    @SubscribeEvent public static void registerScreens(RegisterMenuScreensEvent event) {
+        event.register(MekanismHnn.FACTORY_MENU.get(), FactoryScreen::new);
+    }
+
+    private static final ResourceLocation COMPOSITE = ResourceLocation.parse("extrahnn:extra_data_model");
+
+    @SubscribeEvent public static void explainModel(ItemTooltipEvent event) {
+        if (COMPOSITE.equals(BuiltInRegistries.ITEM.getKey(event.getItemStack().getItem()))) {
+            event.getToolTip().add(text("compound"));
+        }
+    }
+
+    private static Component text(String key, Object... args) {
+        return Component.translatable("gui.mekanism_hnn." + key, args);
+    }
+
+    private static final class FactoryScreen extends GuiConfigurableTile<FactoryBlockEntity, FactoryMenu> implements FactoryScrollAccess {
+        private static final SlotType[] TYPES = {SlotType.INPUT, SlotType.INPUT_2, SlotType.OUTPUT_2, SlotType.OUTPUT};
+        private boolean dragging;
+
+        FactoryScreen(FactoryMenu menu, Inventory inv, Component title) {
+            super(menu, inv, title);
+            imageWidth = menu.width;
+            imageHeight = menu.inventoryY + 82;
+            titleLabelY = 4;
+            inventoryLabelX = (imageWidth - 160) / 2;
+            inventoryLabelY = menu.inventoryY - 12;
+            dynamicSlots = false;
+        }
+
+        private boolean send(int command) {
+            minecraft.gameMode.handleInventoryButtonClick(menu.containerId, command);
+            return true;
+        }
+
+        private Component summary(boolean compact) {
+            int running = 0;
+            for (int i = 0; i < menu.lanes; i++) if (menu.status(i) == 0) running++;
+            return compact ? Component.literal(running + "/" + menu.lanes + "  " + menu.used() + " FE/t")
+                    : text("summary", running, menu.lanes - running, menu.used());
+        }
+
+        @Override protected void addGuiElements() {
+            super.addGuiElements();
+            dragging = false;
+            // GuiSortingTab requires TileEntityFactory; use the same Mekanism tab with our menu's toggle.
+            if (menu.lanes > 1) addElement(new GuiInsetElement<FactoryMenu>(ResourceLocation.parse("mekanism:gui/sorting.png"),
+                    this, menu, -26, 62, 35, 18, true) {
+                @Override protected void colorTab(GuiGraphics g) { MekanismRenderer.color(g, SpecialColors.TAB_FACTORY_SORT); }
+                @Override public void drawBackground(GuiGraphics g, int x, int y, float tick) {
+                    super.drawBackground(g, x, y, tick);
+                    drawScrollingString(g, OnOff.of(menu.sorting()).getTextComponent(), 0, 24, TextAlignment.CENTER, titleTextColor(), 3, false);
+                }
+                @Override public void onClick(double x, double y, int button) { send(FactoryMenu.SORT); }
+            }).setTooltip(MekanismLang.AUTO_SORT);
+            addElement(new GuiEnergyTab(this, () -> List.of(summary(false), Component.literal(menu.energy() + " / " + menu.capacity() + " FE"))));
+            addElement(new GuiVerticalPowerBar(this, new GuiBar.IBarInfoHandler() {
+                @Override public double getLevel() { return (double) menu.energy() / Math.max(1, menu.capacity()); }
+                @Override public Component getTooltip() { return Component.literal(menu.energy() + " / " + menu.capacity() + " FE"); }
+            }, imageWidth - 12, 16, 92));
+            int playerStart = menu.slots.size() - 36;
+            for (int i = 0; i < menu.slots.size(); i++) {
+                var slot = menu.slots.get(i);
+                if (!slot.isActive() || slot instanceof IVirtualSlot) continue;
+                SlotType type = i >= playerStart ? SlotType.NORMAL :
+                        menu.simulation ? TYPES[i % 4] : i % 2 == 0 ? SlotType.INPUT : SlotType.OUTPUT;
+                GuiSlot widget = addElement(new GuiSlot(type, this, slot.x - 1, slot.y - 1));
+                if (i < playerStart) {
+                    int role = menu.simulation ? i % 4 : 4 + i % 2;
+                    int parts = menu.simulation ? 4 : 2;
+                    int columnSlot = i - menu.firstLane() * parts;
+                    widget.hover(s -> menu.slots.get(columnSlot + menu.firstLane() * parts).hasItem() ? List.of() : List.of(text("slot." + role)));
+                }
+            }
+            for (int i = 0; i < menu.columns; i++) {
+                int col = i, x = menu.laneX(col);
+                GuiProgress progress = addElement(new GuiProgress(() -> menu.progress(menu.firstLane() + col) / 100D, ProgressType.DOWN, this, x + 4, 52) {
+                    @Override public boolean isValidClickButton(int button) { return button == 0 || button == 1; }
+                    @Override public void onClick(double mx, double my, int button) {
+                        send((hasShiftDown() ? FactoryMenu.CLEAR : button == 1 ? FactoryMenu.REVERSE : FactoryMenu.CONFIGURE) + col);
+                    }
+                    @Override public void updateTooltip(int mx, int my) {
+                        int lane = menu.firstLane() + col;
+                        setTooltip(Tooltip.create(text("lane", lane + 1, text("status." + menu.status(lane)), menu.progress(lane),
+                                text(menu.simulation ? menu.training(lane) ? "inference" : "train" : "select"))));
+                    }
+                });
+                progress.active = true;
+                if (!menu.simulation) {
+                    addElement(new GuiSlot(SlotType.INPUT_2, this, x - 1, 33).with(SlotOverlay.SELECT).stored(() -> menu.prediction(menu.firstLane() + col))
+                            .hover(s -> filterTooltip(menu.prediction(menu.firstLane() + col))).click((b, mx, my) -> send(FactoryMenu.CONFIGURE + col)));
+                    addElement(new GuiSlot(SlotType.OUTPUT_2, this, x - 1, 72).with(SlotOverlay.SELECT).stored(() -> menu.choice(menu.firstLane() + col))
+                            .hover(s -> filterTooltip(menu.choice(menu.firstLane() + col))).click((b, mx, my) -> send(FactoryMenu.CONFIGURE + col)));
+                }
+            }
+        }
+
+        private List<Component> filterTooltip(ItemStack stack) {
+            return stack.isEmpty() ? List.of(text("select")) : List.of(stack.getHoverName(), text("select"));
+        }
+
+        // mek-tier-lib handles drawing and input. Keep the widgets fixed and move only real slots.
+        @Override public boolean mekTierLib$hasProcessScroll() { return menu.lanes > menu.columns; }
+        @Override public boolean mekTierLib$isProcessSlot(Slot slot) { return slot.index < menu.lanes * (menu.simulation ? 4 : 2); }
+        @Override public boolean mekTierLib$isProcessSlotVisible(Slot slot) { return slot.isActive(); }
+        @Override public boolean mekTierLib$isProcessWidget(GuiElement widget) {
+            return (widget instanceof GuiSlot || widget instanceof GuiProgress) && widget.getRelativeY() < 108;
+        }
+        @Override public int mekTierLib$getGuiLeft() { return leftPos; }
+        @Override public int mekTierLib$getGuiTop() { return topPos; }
+        @Override public int mekTierLib$getTrackLeft() { return menu.laneX(0) - 1; }
+        @Override public int mekTierLib$getTrackRight() { return menu.laneX(menu.columns - 1) + 17; }
+        @Override public int mekTierLib$getTrackY() { return inventoryLabelY - FactoryScrollLayout.INVENTORY_Y_OFFSET + 3; }
+        private int trackWidth() { return mekTierLib$getTrackRight() - mekTierLib$getTrackLeft(); }
+        @Override public int mekTierLib$getThumbWidth() { return Math.max(12, trackWidth() * menu.columns / menu.lanes); }
+        private int travel() { return trackWidth() - mekTierLib$getThumbWidth(); }
+        @Override public int mekTierLib$getThumbLeft() {
+            return mekTierLib$getTrackLeft() + Math.round((float) travel() * menu.firstLane() / (menu.lanes - menu.columns));
+        }
+        @Override public boolean mekTierLib$isProcessArea(double x, double y) {
+            return mekTierLib$hasProcessScroll() && getWindowHovering(x, y) == null
+                    && x >= leftPos + mekTierLib$getTrackLeft() && x < leftPos + mekTierLib$getTrackRight()
+                    && y >= topPos + 10 && y <= topPos + mekTierLib$getTrackY() + 5;
+        }
+        @Override public boolean mekTierLib$isScrollTrack(double x, double y) {
+            return mekTierLib$isProcessArea(x, y) && y >= topPos + mekTierLib$getTrackY() - 2;
+        }
+        @Override public void mekTierLib$startScrollDrag() { dragging = true; }
+        @Override public boolean mekTierLib$isScrollDragging() { return dragging; }
+        @Override public void mekTierLib$stopScrollDrag() { dragging = false; }
+        @Override public void mekTierLib$scrollTo(double x) {
+            double local = x - leftPos - mekTierLib$getTrackLeft() - mekTierLib$getThumbWidth() / 2.0;
+            int target = (int) Math.round(Math.clamp(local / travel(), 0, 1) * (menu.lanes - menu.columns));
+            mekTierLib$scrollBy(target - menu.firstLane());
+        }
+        @Override public void mekTierLib$scrollBy(int amount) {
+            if (!menu.scrollTo(menu.firstLane() + amount)) return;
+            send(FactoryMenu.SCROLL + menu.firstLane());
+            int parts = menu.simulation ? 4 : 2;
+            for (int i = 0; i < menu.lanes * parts; i++) {
+                Slot slot = menu.slots.get(i);
+                ((SlotPositionAccessor) slot).mekTierLib$setX(slot.isActive() ? menu.laneX(i / parts - menu.firstLane()) : -10_000);
+            }
+        }
+
+        @Override protected void drawForegroundText(GuiGraphics graphics, int mouseX, int mouseY) {
+            renderTitleText(graphics);
+            renderInventoryTextAndOther(graphics, summary(true));
+            for (int col = 0; col < menu.columns; col++) {
+                if (menu.training(menu.firstLane() + col)) graphics.drawString(font, "T", menu.laneX(col) - 2, 58, 0x187334, false);
+            }
+        }
+    }
+}

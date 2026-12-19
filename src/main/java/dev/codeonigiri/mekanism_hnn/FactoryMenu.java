@@ -1,0 +1,184 @@
+package dev.codeonigiri.mekanism_hnn;
+
+import dev.codeonigiri.mek_tier_lib.client.FactoryScrollLayout;
+import dev.shadowsoffire.hostilenetworks.Hostile;
+import dev.shadowsoffire.hostilenetworks.item.DataModelItem;
+import mekanism.common.inventory.container.slot.IVirtualSlot;
+import mekanism.common.inventory.container.tile.MekanismTileContainer;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.items.SlotItemHandler;
+
+public final class FactoryMenu extends MekanismTileContainer<FactoryBlockEntity> {
+    public static final int CONFIGURE = 0, REVERSE = 9, CLEAR = 18, SORT = 27, SCROLL = 28;
+    private static final int HEADER = 4;
+    public int lanes, width, columns, inventoryY;
+    public boolean simulation;
+    private int[] data;
+    private SimpleContainer filters;
+    private int playerStart;
+    private int firstLane;
+
+    public FactoryMenu(int id, Inventory inv, FactoryBlockEntity factory) {
+        super(MekanismHnn.FACTORY_MENU, id, inv, factory);
+    }
+
+    @Override protected int getInventoryXOffset() { return (width - 160) / 2; }
+    @Override protected int getInventoryYOffset() { return inventoryY; }
+
+    @Override protected void addSlots() {
+        lanes = tile.tier().processes();
+        width = FactoryScrollLayout.DEFAULT_GUI_WIDTH + (lanes > 7 ? 34 : 0);
+        // The last slot ends at x=196 in a 210px Ultimate factory. The power bar starts at 198.
+        columns = FactoryScrollLayout.visibleProcesses(lanes, width, 27,
+                FactoryScrollLayout.PROCESS_STEP, FactoryScrollLayout.PROCESS_SLOT_WIDTH, 14);
+        inventoryY = 125 + (lanes > columns ? FactoryScrollLayout.INVENTORY_Y_OFFSET : 0);
+        simulation = tile.simulation();
+        filters = new SimpleContainer(simulation ? 0 : lanes * 2);
+        data = new int[HEADER + 3 * lanes];
+        trackArray(data);
+        var handler = tile.inventory();
+        for (int i = 0; i < lanes; i++) {
+            final int lane = i;
+            int x = laneX(lane);
+            for (int part = 0; part < (simulation ? 4 : 2); part++) {
+                int y = part == 0 ? 16 : !simulation ? 91 : part == 1 ? 34 : part == 2 ? 73 : 91;
+                addSlot(new SlotItemHandler(handler, lane * 4 + part, x, y) {
+                    @Override public boolean isActive() { return lane >= firstLane && lane < firstLane + columns; }
+                    @Override public void setChanged() { tile.inventoryChanged(getSlotIndex()); }
+                    @Override public boolean mayPickup(Player player) {
+                        return isActive() && !(simulation && index % 4 == 0 && locked(lane)) && super.mayPickup(player);
+                    }
+                    @Override public boolean mayPlace(ItemStack stack) {
+                        return isActive() && index % 4 < (simulation ? 2 : 1) && super.mayPlace(stack);
+                    }
+                });
+            }
+        }
+        // Normal slot synchronization carries complete component stacks, never client-provided results.
+        for (int i = 0; i < filters.getContainerSize(); i++) {
+            addSlot(new Slot(filters, i, 0, 0) {
+                @Override public boolean isActive() { return false; }
+                @Override public boolean mayPickup(Player player) { return false; }
+                @Override public boolean mayPlace(ItemStack stack) { return false; }
+            });
+        }
+        super.addSlots();
+        playerStart = slots.size();
+        sync();
+    }
+
+    // GuiFactory's Basic/Advanced spacing, then the library's compact columns.
+    public int laneX(int col) {
+        return switch (lanes) {
+            case 1 -> 85;
+            case 3 -> 55 + col * 38;
+            case 5 -> 35 + col * 26;
+            case 7 -> 29 + col * FactoryScrollLayout.PROCESS_STEP;
+            default -> 27 + col * FactoryScrollLayout.PROCESS_STEP;
+        };
+    }
+    public int firstLane() { return firstLane; }
+    public boolean scrollTo(int offset) {
+        if (offset < 0 || offset > lanes - columns || firstLane == offset) return false;
+        firstLane = offset;
+        return true;
+    }
+    public int energy() { return data[0]; }
+    public int capacity() { return data[1]; }
+    public int used() { return data[2]; }
+    public boolean sorting() { return data[3] != 0; }
+    public int status(int lane) { return data[HEADER + 3 * lane]; }
+    public int progress(int lane) { return data[HEADER + 3 * lane + 1]; }
+    public boolean training(int lane) { return (data[HEADER + 3 * lane + 2] & 1) != 0; }
+    public boolean locked(int lane) { return (data[HEADER + 3 * lane + 2] & 2) != 0; }
+    public ItemStack prediction(int lane) { return filters.getItem(lane * 2); }
+    public ItemStack choice(int lane) { return filters.getItem(lane * 2 + 1); }
+
+    private void sync() {
+        if (inv.player.level().isClientSide) return;
+        data[0] = tile.energy().getEnergyStored();
+        data[1] = tile.energy().getMaxEnergyStored();
+        data[2] = tile.used();
+        data[3] = tile.sorting() ? 1 : 0;
+        for (int i = 0; i < lanes; i++) {
+            data[HEADER + 3 * i] = tile.status(i);
+            data[HEADER + 3 * i + 1] = tile.progress(i);
+            data[HEADER + 3 * i + 2] = (tile.training(i) ? 1 : 0) | (tile.locked(i) ? 2 : 0);
+            if (!simulation) {
+                if (!ItemStack.matches(prediction(i), tile.prediction(i))) filters.setItem(i * 2, tile.prediction(i).copy());
+                if (!ItemStack.matches(choice(i), tile.choice(i))) filters.setItem(i * 2 + 1, tile.choice(i).copy());
+            }
+        }
+    }
+
+    @Override public void broadcastChanges() {
+        sync();
+        super.broadcastChanges();
+    }
+
+    @Override public boolean clickMenuButton(Player player, int button) {
+        if (!stillValid(player)) return false;
+        if (button >= SCROLL) return scrollTo(button - SCROLL);
+        if (button == SORT) tile.toggleSorting();
+        else if (button >= CONFIGURE) {
+            int column = button % 9;
+            if (column >= columns) return false;
+            int lane = firstLane + column;
+            if (simulation) tile.toggleTraining(lane);
+            else if (button >= CLEAR) tile.select(lane, ItemStack.EMPTY, -1);
+            else select(lane, button >= REVERSE ? -1 : 1);
+        } else return false;
+        broadcastChanges();
+        return true;
+    }
+
+    private void select(int lane, int direction) {
+        ItemStack input = getCarried();
+        if (input.isEmpty()) input = tile.inventory().getStackInSlot(lane * 4);
+        if (input.isEmpty()) input = tile.prediction(lane);
+        if (!input.is(Hostile.Items.PREDICTION)) return;
+        var holder = DataModelItem.getStoredModel(input);
+        if (!holder.isBound()) return;
+        var drops = holder.get().fabDrops();
+        if (drops.isEmpty()) return;
+        int next = direction > 0 ? 0 : drops.size() - 1;
+        if (ItemStack.isSameItemSameComponents(input, tile.prediction(lane))) {
+            for (int i = 0; i < drops.size(); i++) {
+                if (ItemStack.matches(drops.get(i), tile.choice(lane))) {
+                    next = Math.floorMod(i + direction, drops.size());
+                    break;
+                }
+            }
+        }
+        tile.select(lane, input, next);
+    }
+
+    @Override public ItemStack quickMoveStack(Player player, int index) {
+        Slot slot = slots.get(index);
+        if (!slot.hasItem() || !slot.mayPickup(player)) return ItemStack.EMPTY;
+        if (slot instanceof IVirtualSlot || index >= playerStart && getUpgradeSlot().mayPlace(slot.getItem())) {
+            return super.quickMoveStack(player, index);
+        }
+        ItemStack stack = slot.getItem(), original = stack.copy();
+        if (index < playerStart) {
+            if (!moveItemStackTo(stack, playerStart, slots.size(), true)) return ItemStack.EMPTY;
+        } else {
+            for (int i = 0; i < getUpgradeSlot().index && !stack.isEmpty(); i++) {
+                if (slots.get(i).mayPlace(stack)) moveItemStackTo(stack, i, i + 1, false);
+            }
+            if (stack.getCount() == original.getCount()) return ItemStack.EMPTY;
+        }
+        if (stack.isEmpty()) slot.set(ItemStack.EMPTY);
+        else slot.setChanged();
+        tile.setChanged();
+        return original;
+    }
+
+    @Override public boolean stillValid(Player player) {
+        return super.stillValid(player) && player.canInteractWithBlock(tile.getBlockPos(), 4) && canPlayerAccess(player);
+    }
+}

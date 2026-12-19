@@ -1,0 +1,78 @@
+def artDir = layout.buildDirectory.dir('generated/art')
+
+tasks.register('generateFactoryArt') {
+    inputs.property('tiers', project.ext.factoryTiers)
+    inputs.property('kinds', project.ext.factoryKinds)
+    outputs.dir(artDir)
+    doLast {
+        def out = artDir.get().asFile
+        def assets = 'assets/mekanism_hnn'
+        def json = { path, data ->
+            def target = new File(out, path + '.json')
+            target.parentFile.mkdirs()
+            target.text = groovy.json.JsonOutput.toJson(data)
+        }
+        def png = { name, rows, colors ->
+            def image = new java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            rows.eachWithIndex { row, y ->
+                row.eachWithIndex { pixel, x -> image.setRGB(x, y, (0xff000000 as int) | colors[pixel]) }
+            }
+            def target = new File(out, "${assets}/textures/block/${name}.png")
+            target.parentFile.mkdirs()
+            javax.imageio.ImageIO.write(image, 'png', target)
+        }
+        // The shell, hazard stripe, port and top lamp come from the installed Mekanism pack.
+        // Only the display glass and non-Mekanism tiers' lamp strips belong to this pack.
+        def lights = [normal:0x949494, absolute:0xe74c3c, supreme:0x1abc9c, cosmic:0x3498db, infinite:0xecf0f1,
+                overclocked:0xd35400, quantum:0x984dbc, dense:0x526a83, multiversal:0x16a085, creative:0xff7dd8,
+                absolute_overclocked:0xff6b35, supreme_quantum:0xc56cf0, cosmic_dense:0x6254db, infinite_multiversal:0x7bed9f]
+        lights.each { tier, color ->
+            png("lamp_${tier}", ['xoxxox'], [x:color, o:((color & 0xfefefe) >> 1)])
+        }
+        project.ext.factoryKinds.each { kind ->
+            boolean loot = kind == 'loot'
+            def family = loot ? 'compressing' : 'enriching'
+            def chassis = "mekanism:block/factory/${family}"
+            def particle = "${chassis}/${family}_factory_front"
+            def display = loot ? ['aa......aa','a...ss...a','...shhs...','...swws...','a...ss...a','aa......aa'] :
+                    ['aaaaaaaaaaaa','a..........a','a.ww.......a','a.......::.a','a.:::::..h.a','aaaaaaaaaaaa']
+            int left = loot ? 3 : 2
+            // A single surface just in front of the native glass. One source pixel per model unit.
+            json("${assets}/models/block/${kind}_display", [parent:'block/block', elements:[[
+                    from:[left,8,-0.02], to:[16-left,14,-0.02],
+                    faces:[north:[texture:'#glass', uv:[0,0,16-2*left,6], cullface:'north']]]]])
+            ['idle','active'].each { state ->
+                boolean running = state == 'active'
+                def accent = loot ? (running ? 0xffd64b : 0x907238) : (running ? 0x12eed2 : 0x327672)
+                png("${kind}_${state}", display, ['.':0x191a1e, ':':0x284453, a:accent, s:0x455978,
+                        w:running ? 0xffffff : 0x829299, h:running ? 0xf6ffae : 0x606e79])
+                project.ext.factoryTiers.each { tier ->
+                    def id = "${kind}_factory_${tier}"
+                    def lamp = [parent:"mekanism:block/factory/front_led/${running ? 'active/' : ''}${lights.containsKey(tier) ? 'basic' : tier}"]
+                    if (lights.containsKey(tier)) lamp.textures = [led:"mekanism_hnn:block/lamp_${tier}"]
+                    def base = [parent:"${chassis}/base"]
+                    if (running) base.textures = [front:"${particle}_active"]
+                    json("${assets}/models/block/${id}_${state}", [loader:'neoforge:composite',parent:'block/block',
+                        textures:[particle:particle], children:[base:base,front_led:lamp,
+                        display:[parent:"mekanism_hnn:block/${kind}_display", textures:[glass:"mekanism_hnn:block/${kind}_${state}"]]]])
+                }
+            }
+            project.ext.factoryTiers.each { tier ->
+                def id = "${kind}_factory_${tier}"
+                def name = "mekanism_hnn:${id}"
+                def variants = [:]
+                [north:0,east:90,south:180,west:270].each { facing, angle ->
+                    [false,true].each { active ->
+                        variants["active=${active},facing=${facing}"] = [model:"mekanism_hnn:block/${id}_${active ? 'active' : 'idle'}",y:angle]
+                    }
+                }
+                json("${assets}/blockstates/${id}", [variants:variants])
+                json("${assets}/models/item/${id}", [parent:"mekanism_hnn:block/${id}_idle"])
+                json("data/mekanism_hnn/loot_table/blocks/${id}", ['neoforge:conditions':[[type:'neoforge:item_exists',item:name]],
+                    type:'minecraft:block',pools:[[rolls:1,conditions:[[condition:'minecraft:survives_explosion']],
+                    entries:[[type:'minecraft:item',name:name]]]]])
+            }
+        }
+    }
+}
+sourceSets.main.resources.srcDir tasks.named('generateFactoryArt')

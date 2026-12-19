@@ -1,0 +1,14 @@
+repositories {
+    maven { url = 'https://maven.blamejared.com' }
+    maven { url = 'https://api.modrinth.com/maven' }
+}
+
+dependencies {
+    compileOnly 'mezz.jei:jei-1.21.1-neoforge-api:19.21.0.247'
+    compileOnly 'maven.modrinth:jade:15.10.2+neoforge'
+
+    add(providers.gradleProperty('withJei').orNull?.toBoolean() ? 'runtimeOnly' : 'clientRuntimeMods',
+            'mezz.jei:jei-1.21.1-neoforge:19.21.0.247')
+    add(providers.gradleProperty('withJade').orNull?.toBoolean() ? 'runtimeOnly' : 'clientRuntimeMods',
+            'maven.modrinth:jade:15.10.2+neoforge')
+}
